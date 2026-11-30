@@ -5,6 +5,7 @@ import { MaisPage } from './modules/acervo/MaisPage';
 import { QueroAssistirPage } from './modules/acervo/QueroAssistirPage';
 import { HomePage } from './modules/home/HomePage';
 import { ListaPage } from './modules/home/ListaPage';
+import { SemConexaoPage } from './modules/home/SemConexaoPage';
 import { LoginPage } from './modules/profile/LoginPage';
 import { PerfilPage } from './modules/profile/PerfilPage';
 import { PortaoPage } from './modules/profile/PortaoPage';
@@ -14,6 +15,7 @@ import { DetalhePage } from './modules/title-detail/DetalhePage';
 import { useProfile } from './shared/hooks/useProfile';
 import { useRota } from './shared/hooks/useRota';
 import { useSessao } from './shared/hooks/useSessao';
+import { lerIngressosSalvos } from './shared/ingressosSalvos';
 
 /**
  * Casca do app.
@@ -23,13 +25,22 @@ import { useSessao } from './shared/hooks/useSessao';
  * seja público, então não há rota pública.
  */
 export function App() {
-  const { perfil, carregando, modoLogin } = useSessao();
+  const { perfil, carregando, modoLogin, semServidor, reconsultar } = useSessao();
   const { rota, navegar, voltar } = useRota();
 
   // o tema segue quem está logado
   useProfile(perfil?.id ?? null);
 
   if (carregando) return null;
+
+  // Sem servidor e com ingresso salvo no aparelho: os ingressos, e não a tela
+  // de login (30/11/2026). É a fila do cinema com a rede caindo.
+  if (!perfil && semServidor) {
+    const salvos = lerIngressosSalvos();
+    if (salvos && salvos.itens.length > 0) {
+      return <SemConexaoPage salvos={salvos} aoTentarDeNovo={reconsultar} />;
+    }
+  }
   // modo Portão: sem perfil aqui = o Portão recusou ou o login falhou (no caminho
   // feliz o app já foi ao Portão e voltou logado); modo senha: tela de login
   if (!perfil) return modoLogin === 'portao' ? <PortaoPage /> : <LoginPage />;

@@ -1,0 +1,39 @@
+@use '../../shared/styles/tokens' as t;
+
+.bloco {
+  // o trilho do carrossel sangra até a borda com margem negativa: precisa do
+  // respiro lateral aqui, como o `.heroArea` da home
+  padding: 0 t.$gutter;
+  display: flex;
+  flex-direction: column;
+  gap: t.$space-5;
+}
+
+.aviso {
+  margin: 0;
+  padding: t.$space-3 t.$space-3 t.$space-3 t.$space-6;
+  border-radius: t.$radius-md;
+  border: 1px solid t.$border-strong;
+  background: t.$surface-chip;
+  color: t.$text-secondary;
+  font-size: t.$fs-sm;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: t.$space-4;
+  min-height: t.$touch-target;
+
+  strong {
+    color: t.$text;
+  }
+}
+
+.tentar {
+  min-height: 36px;
+  padding: 0 t.$space-6;
+  border-radius: t.$radius-md;
+  color: t.$accent-on-soft;
+  font-weight: t.$fw-semibold;
+  white-space: nowrap;
+  flex-shrink: 0;
+}

@@ -1,0 +1,32 @@
+@use '../../shared/styles/tokens' as t;
+
+.tela {
+  min-height: 100dvh;
+  max-width: 480px;
+  margin: 0 auto;
+  width: 100%;
+  padding-top: calc(#{t.$space-7} + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(#{t.$space-10} + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: t.$space-7;
+
+  // o desktop segue o mobile (§3): a mesma coluna, mais larga
+  @media (min-width: t.$bp-desktop) {
+    max-width: 720px;
+  }
+}
+
+.titulo {
+  margin: 0;
+  padding: 0 t.$gutter;
+  font-size: t.$fs-xxl;
+}
+
+.dica {
+  margin: 0;
+  padding: 0 t.$gutter;
+  color: t.$text-label;
+  font-size: t.$fs-sm;
+  text-align: center;
+}

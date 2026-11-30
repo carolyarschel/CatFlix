@@ -18,18 +18,25 @@ import styles from './CarrosselDeIngressos.module.scss';
  * Sem ingresso, mostra `semIngressos` (o destaque de sempre). O componente
  * fica montado nos dois casos para o "Desfazer" sobreviver à saída do último
  * ingresso.
+ *
+ * `somenteLeitura` é a cópia salva no aparelho, sem rede (30/11/2026): os
+ * códigos continuam à vista e copiáveis, mas abrir o filme e marcar como
+ * assistido precisam do servidor e somem.
  */
 export function CarrosselDeIngressos({
   ingressos,
   aoAbrirFilme,
   aoMudar,
   semIngressos,
+  somenteLeitura = false,
 }: {
   ingressos: IngressoComprado[];
   semIngressos?: ReactNode;
   aoAbrirFilme: (titleId: string) => void;
   /** algo mudou no servidor: recarregar ingressos e home */
   aoMudar: () => void;
+  /** a cópia salva no aparelho: sem ações que precisam de rede */
+  somenteLeitura?: boolean;
 }) {
   const trilho = useRef<HTMLDivElement>(null);
   const [atual, setAtual] = useState(0);
@@ -103,6 +110,7 @@ export function CarrosselDeIngressos({
               ingresso={ingresso}
               posicao={`${i + 1} de ${ingressos.length}`}
               marcando={marcando === ingresso.id}
+              somenteLeitura={somenteLeitura}
               aoAbrirFilme={() => aoAbrirFilme(ingresso.titleId)}
               aoMarcar={() => void marcar(ingresso)}
             />
@@ -149,12 +157,14 @@ function CardDoIngresso({
   ingresso,
   posicao,
   marcando,
+  somenteLeitura,
   aoAbrirFilme,
   aoMarcar,
 }: {
   ingresso: IngressoComprado;
   posicao: string;
   marcando: boolean;
+  somenteLeitura: boolean;
   aoAbrirFilme: () => void;
   aoMarcar: () => void;
 }) {
@@ -170,23 +180,35 @@ function CardDoIngresso({
     }
   }
 
+  const palco = (
+    <>
+      {ingresso.filme.posterUrl ? (
+        // sem rede o pôster (do TMDB) pode não vir; o título continua por cima
+        <img className={styles.imagem} src={ingresso.filme.posterUrl} alt="" decoding="async" />
+      ) : null}
+      <span className={styles.selo}>
+        <IconeIngresso tamanho={15} traco={2} />
+        Ingresso comprado
+      </span>
+      <h2 className={styles.titulo}>{ingresso.filme.titulo}</h2>
+    </>
+  );
+
   return (
     <article className={styles.card} aria-roledescription="slide" aria-label={posicao}>
-      <button
-        type="button"
-        className={styles.palco}
-        onClick={aoAbrirFilme}
-        aria-label={`Abrir ${ingresso.filme.titulo}`}
-      >
-        {ingresso.filme.posterUrl ? (
-          <img className={styles.imagem} src={ingresso.filme.posterUrl} alt="" decoding="async" />
-        ) : null}
-        <span className={styles.selo}>
-          <IconeIngresso tamanho={15} traco={2} />
-          Ingresso comprado
-        </span>
-        <h2 className={styles.titulo}>{ingresso.filme.titulo}</h2>
-      </button>
+      {somenteLeitura ? (
+        // sem rede o detalhe do filme não abriria: o palco é só imagem
+        <div className={styles.palco}>{palco}</div>
+      ) : (
+        <button
+          type="button"
+          className={styles.palco}
+          onClick={aoAbrirFilme}
+          aria-label={`Abrir ${ingresso.filme.titulo}`}
+        >
+          {palco}
+        </button>
+      )}
 
       <div className={styles.rodape}>
         <div className={styles.sessao}>
@@ -220,9 +242,11 @@ function CardDoIngresso({
           <p className={styles.semCodigo}>Nenhum código de resgate cadastrado.</p>
         )}
 
-        <button type="button" className={styles.assistido} onClick={aoMarcar} disabled={marcando}>
-          {marcando ? 'Marcando…' : 'Marcar como assistido'}
-        </button>
+        {!somenteLeitura ? (
+          <button type="button" className={styles.assistido} onClick={aoMarcar} disabled={marcando}>
+            {marcando ? 'Marcando…' : 'Marcar como assistido'}
+          </button>
+        ) : null}
       </div>
     </article>
   );

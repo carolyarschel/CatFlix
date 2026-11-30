@@ -136,6 +136,29 @@ async function daRedeComCacheDeReserva(requisicao) {
   }
 }
 
+/**
+ * Quanto a navegação espera a rede antes de abrir a cópia (30/11/2026).
+ *
+ * "Rede primeiro" só funcionava com rede OU sem rede. Na rede instável — a
+ * fila do cinema — o pedido não falha, fica pendurado, e o app instalado
+ * ficava em branco esperando; o ingresso salvo no aparelho estava ali e
+ * ninguém via. Passado o limite, abre a cópia; a rede continua tentando, e o
+ * que chegar atualiza o cache para a próxima vez.
+ */
+const LIMITE_DA_NAVEGACAO_MS = 4000;
+
+async function navegar(requisicao) {
+  const daRede = daRedeComCacheDeReserva(requisicao);
+  const limite = new Promise((resolver) => setTimeout(resolver, LIMITE_DA_NAVEGACAO_MS, null));
+
+  const primeira = await Promise.race([daRede.catch(() => null), limite]);
+  if (primeira) return primeira;
+
+  const guardada = (await caches.match(requisicao, BUSCA)) ?? (await caches.match('/', BUSCA));
+  // sem cópia nenhuma, não há o que fazer além de esperar a rede
+  return guardada ?? daRede.catch(() => Response.error());
+}
+
 async function doCachePrimeiro(requisicao) {
   const guardada = await caches.match(requisicao, BUSCA);
   if (guardada) return guardada;
@@ -159,14 +182,11 @@ self.addEventListener('fetch', (evento) => {
   if (url.pathname.startsWith('/api/')) return;
 
   // Navegação: rede primeiro. Assim um deploy novo aparece na hora quando há
-  // sinal, e sem sinal o app abre do cache em vez da página de erro do
-  // navegador — instalado no celular, essa página é a cara do app quebrado.
+  // sinal, e sem sinal (ou com a rede pendurada) o app abre do cache em vez da
+  // página de erro do navegador — instalado no celular, essa página é a cara
+  // do app quebrado.
   if (requisicao.mode === 'navigate') {
-    evento.respondWith(
-      daRedeComCacheDeReserva(requisicao).catch(
-        async () => (await caches.match('/', BUSCA)) ?? Response.error(),
-      ),
-    );
+    evento.respondWith(navegar(requisicao));
     return;
   }
 

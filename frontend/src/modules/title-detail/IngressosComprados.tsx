@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../../shared/api/client';
 import { IconeIngresso } from '../../shared/components/Icones';
 import { formatarDia } from '../../shared/dias';
 import { useApi } from '../../shared/hooks/useApi';
+import { atualizarIngressosSalvos } from '../../shared/ingressosSalvos';
 import { useNotificacoes } from '../../shared/hooks/useNotificacoes';
 import type { IngressoComprado, SessaoDoDia, SessoesPorCinema } from '../../shared/api/tipos';
 import styles from './IngressosComprados.module.scss';
@@ -31,6 +32,14 @@ export function IngressosComprados({
   aoMarcarAssistido: () => void;
 }) {
   const ingressos = useApi<{ itens: IngressoComprado[] }>(`/titles/${titleId}/tickets`);
+
+  // Cadastrar, editar, remover ou marcar recarregam esta lista. Cada vez, a
+  // cópia do aparelho (que é a lista INTEIRA, `GET /tickets`) é refeita: o
+  // ingresso cadastrado agora precisa estar lá antes da fila do cinema, mesmo
+  // que ninguém volte à home (30/11/2026).
+  useEffect(() => {
+    if (ingressos.dados) void atualizarIngressosSalvos();
+  }, [ingressos.dados]);
   const notificacoes = useNotificacoes();
 
   /** `null`: fechado; `'novo'`: cadastrando; id: editando aquele */

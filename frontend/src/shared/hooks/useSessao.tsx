@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { RETORNO, redirecionarParaLogin } from 'gatur-portao-client/react';
 import { ApiError, aoPerderSessao, api } from '../api/client';
 import type { PerfilDoApp } from '../api/tipos';
+import { esquecerIngressos } from '../ingressosSalvos';
 
 /**
  * Sessão do app.
@@ -59,6 +60,16 @@ function lerRetornoDoPortao(): RetornoDoPortao {
   return null;
 }
 
+/**
+ * Quanto a pergunta "quem está logado?" pode esperar (30/11/2026).
+ *
+ * Com rede instável — a fila do cinema — o pedido não falha, fica pendurado,
+ * e o app ficava em branco até o navegador desistir, bem depois de um
+ * minuto. Passado o limite, conta como "sem servidor": é o que mostra os
+ * ingressos salvos no aparelho e o "Tentar de novo".
+ */
+const LIMITE_DA_CONSULTA_MS = 8_000;
+
 const ContextoDaSessao = createContext<Sessao | null>(null);
 
 export function ProvedorDeSessao({ children }: { children: React.ReactNode }) {
@@ -72,8 +83,10 @@ export function ProvedorDeSessao({ children }: { children: React.ReactNode }) {
   const modoRef = useRef<ModoLogin>('senha');
 
   const consultar = useCallback(async () => {
+    const controller = new AbortController();
+    const limite = window.setTimeout(() => controller.abort(), LIMITE_DA_CONSULTA_MS);
     try {
-      const resposta = await api.get<RespostaDaSessao>('/auth/sessao');
+      const resposta = await api.get<RespostaDaSessao>('/auth/sessao', { signal: controller.signal });
       const modo = resposta.modoLogin ?? 'senha';
       modoRef.current = modo;
       setModoLogin(modo);
@@ -95,6 +108,8 @@ export function ProvedorDeSessao({ children }: { children: React.ReactNode }) {
       // que não conseguiu falar com o servidor; a home não saberia.
       setPerfil(null);
       setSemServidor(true);
+    } finally {
+      window.clearTimeout(limite);
     }
     setCarregando(false);
   }, []);
@@ -126,6 +141,9 @@ export function ProvedorDeSessao({ children }: { children: React.ReactNode }) {
   const entrarPeloPortao = useCallback(() => redirecionarParaLogin('/'), []);
 
   const sair = useCallback(async () => {
+    // os ingressos salvos são do casal, não do aparelho: quem sai leva junto
+    esquecerIngressos();
+
     if (modoRef.current === 'portao') {
       // encerra a sessão do Cineon e a do Portão (que avisa os outros apps)
       const { url } = await api.post<{ url: string }>('/portao/sair');

@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BottomNav } from '../../shared/components/BottomNav';
 import { HeroCard } from '../../shared/components/HeroCard';
 import { CarrosselDeIngressos } from './CarrosselDeIngressos';
+import { IngressosSemRede } from './IngressosSemRede';
 import {
   IconeBusca,
   IconeAgenda,
@@ -14,6 +15,7 @@ import { api } from '../../shared/api/client';
 import { useApi } from '../../shared/hooks/useApi';
 import { useSincronizacao } from '../../shared/hooks/useSincronizacao';
 import { formatarIdade } from '../../shared/formatos';
+import { guardarIngressos, lerIngressosSalvos } from '../../shared/ingressosSalvos';
 import type {
   Home,
   IngressoComprado,
@@ -81,6 +83,13 @@ export function HomePage({
   // ingresso comprado vira o destaque da aba (pedido de 20/11/2026)
   const ingressos = useApi<{ itens: IngressoComprado[] }>('/tickets');
 
+  // A cópia no aparelho (30/11/2026): gravada toda vez que a lista chega, e
+  // lida uma vez ao abrir — é o que aparece enquanto o servidor não responde.
+  const [salvos] = useState(() => lerIngressosSalvos());
+  useEffect(() => {
+    if (ingressos.dados) guardarIngressos(ingressos.dados.itens);
+  }, [ingressos.dados]);
+
   const dados = home.dados;
 
   const trilhas = useMemo(() => {
@@ -113,17 +122,37 @@ export function HomePage({
     }
   }
 
+  // Rede instável: a home pode demorar ou falhar, e o ingresso não pode esperar
+  // por ela. Enquanto isso, a cópia salva (só os ingressos que a lista ainda
+  // não trouxe do servidor).
+  const ingressosDaCopia = ingressos.dados ? null : salvos;
+
   if (home.carregando && !dados) {
-    return <p className={styles.aviso}>Carregando…</p>;
+    return (
+      <div className={styles.tela}>
+        <IngressosSemRede salvos={ingressosDaCopia} lenta />
+        <p className={styles.aviso}>Carregando…</p>
+      </div>
+    );
   }
 
   if (home.erro || !dados) {
     return (
-      <div className={styles.aviso} role="alert">
-        <p>{home.erro ?? 'Não consegui carregar a home.'}</p>
-        <button type="button" className={styles.tentar} onClick={home.recarregar}>
-          Tentar de novo
-        </button>
+      <div className={styles.tela}>
+        <IngressosSemRede salvos={ingressosDaCopia} />
+        <div className={styles.aviso} role="alert">
+          <p>{home.erro ?? 'Não consegui carregar a home.'}</p>
+          <button
+            type="button"
+            className={styles.tentar}
+            onClick={() => {
+              home.recarregar();
+              ingressos.recarregar();
+            }}
+          >
+            Tentar de novo
+          </button>
+        </div>
       </div>
     );
   }
@@ -206,7 +235,10 @@ export function HomePage({
       {/* Com ingresso comprado, o destaque vira o carrossel dos ingressos; sem,
           é o destaque de sempre. Espera a lista de ingressos chegar para não
           piscar o destaque antes do carrossel. */}
-      {!filtro && !filtrando && (ingressos.dados || ingressos.erro) ? (
+      {/* a home veio mas os ingressos não: a cópia salva no lugar do carrossel */}
+      {!filtro && !filtrando && ingressos.erro && !ingressos.dados && salvos?.itens.length ? (
+        <IngressosSemRede salvos={salvos} aoTentarDeNovo={ingressos.recarregar} />
+      ) : !filtro && !filtrando && (ingressos.dados || ingressos.erro) ? (
         <div className={styles.heroArea}>
           <CarrosselDeIngressos
             ingressos={ingressos.dados?.itens ?? []}
