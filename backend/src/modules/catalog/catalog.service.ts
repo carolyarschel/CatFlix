@@ -96,8 +96,12 @@ export async function upsertPorTmdbId(
   tx: ClientePrisma,
   metadata: MetadataNormalizada,
 ): Promise<string> {
+  // série tem a fonte dela: ids de filme e de série colidem no TMDB
+  const serie = metadata.mediaType === 'series';
+  const fonte = serie ? 'tmdb_tv' : 'tmdb';
+
   const existente = await tx.titleExternalId.findUnique({
-    where: { source_externalId: { source: 'tmdb', externalId: String(metadata.tmdbId) } },
+    where: { source_externalId: { source: fonte, externalId: String(metadata.tmdbId) } },
     select: { titleId: true },
   });
 
@@ -108,6 +112,7 @@ export async function upsertPorTmdbId(
 
   const dados = {
     status: 'matched' as const,
+    mediaType: serie ? ('series' as const) : ('movie' as const),
     title: metadata.title,
     originalTitle: metadata.originalTitle,
     normalizedTitle: normalizado.normalizado,
@@ -143,7 +148,7 @@ export async function upsertPorTmdbId(
     await tx.titleExternalId.create({
       data: {
         titleId,
-        source: 'tmdb',
+        source: fonte,
         externalId: String(metadata.tmdbId),
         method: 'exact',
         confidence: 1,
@@ -163,8 +168,34 @@ export async function upsertPorTmdbId(
   await sincronizarEstudios(tx, titleId, metadata);
   await sincronizarCreditos(tx, titleId, metadata);
   await sincronizarProvedores(tx, titleId, metadata);
+  if (metadata.temporadas) await sincronizarTemporadas(tx, titleId, metadata.temporadas);
 
   return titleId;
+}
+
+/**
+ * As temporadas como o TMDB diz agora: série em exibição ganha temporada e
+ * episódio a cada refresh. Temporada que o TMDB deixou de listar sai — o
+ * progresso do casal (`series_season_watches`) é por número, não por esta
+ * linha, e não se perde.
+ */
+async function sincronizarTemporadas(
+  tx: ClientePrisma,
+  titleId: string,
+  temporadas: NonNullable<MetadataNormalizada['temporadas']>,
+): Promise<void> {
+  await tx.titleSeason.deleteMany({
+    where: { titleId, number: { notIn: temporadas.map((t) => t.numero) } },
+  });
+
+  for (const t of temporadas) {
+    const dados = { name: t.nome, episodeCount: t.episodios, airDate: t.estreia, posterUrl: t.posterUrl };
+    await tx.titleSeason.upsert({
+      where: { titleId_number: { titleId, number: t.numero } },
+      update: dados,
+      create: { titleId, number: t.numero, ...dados },
+    });
+  }
 }
 
 /**
@@ -288,12 +319,20 @@ async function sincronizarGeneros(
   metadata: MetadataNormalizada,
 ): Promise<void> {
   for (const genero of metadata.genres) {
-    const registro = await tx.genre.upsert({
-      where: { tmdbId: genero.tmdbId },
-      update: { name: genero.name },
-      create: { tmdbId: genero.tmdbId, name: genero.name },
-      select: { id: true },
-    });
+    // Série tem a lista de gêneros dela no TMDB, com ids próprios ("Action &
+    // Adventure" é 10759). Os que existem nas duas listas ("Drama", "Comédia")
+    // têm o mesmo id; se um dia um nome vier repetido com outro id, o gênero
+    // de mesmo nome é reaproveitado — `name` é único, e o filtro de gênero dos
+    // Assistidos é por nome.
+    const registro =
+      (await tx.genre.findUnique({ where: { tmdbId: genero.tmdbId }, select: { id: true, name: true } })) ??
+      (await tx.genre.findUnique({ where: { name: genero.name }, select: { id: true, name: true } })) ??
+      (await tx.genre.create({ data: { tmdbId: genero.tmdbId, name: genero.name }, select: { id: true, name: true } }));
+
+    if (registro.name !== genero.name) {
+      const outroComONome = await tx.genre.findUnique({ where: { name: genero.name }, select: { id: true } });
+      if (!outroComONome) await tx.genre.update({ where: { id: registro.id }, data: { name: genero.name } });
+    }
 
     await tx.titleGenre.upsert({
       where: { titleId_genreId: { titleId, genreId: registro.id } },

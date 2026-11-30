@@ -6,7 +6,7 @@ import { diaNoFuso } from '../cinemas/cinemas.queries';
 import { fusoDaCidade } from '../cinemas/cinemas.service';
 // só formatação, sem consulta: não cria dependência do catálogo
 import { formatarNotaImdb, formatarNotaRt } from '../catalog/catalog.format';
-import type { EscopoDaLista, GrupoDaLista, ItemDaLista, QuemQuer } from './watchlist.types';
+import type { EscopoDaLista, GrupoDaLista, ItemDaLista, QuemQuer, TipoNaLista } from './watchlist.types';
 
 /**
  * Lista "quero assistir" (cineon-expansao §3.2): uma linha por pessoa e filme.
@@ -166,13 +166,24 @@ const ROTULOS: Record<GrupoDaLista, string> = {
  * Em cartaz é `Availability` aberta de `em_cartaz` ou `pre_estreia` — a mesma
  * fonte da home, para "Na sua lista" e "Em cartaz agora" nunca discordarem.
  * É só consulta (§4.3): nada é gravado quando o filme entra em cartaz.
+ *
+ * `tipo` separa filmes de séries (30/11/2026); sem ele, os dois juntos.
  */
-export async function listarLista(escopo?: EscopoDaLista): Promise<{
+export async function listarLista(
+  escopo?: EscopoDaLista,
+  tipo?: TipoNaLista,
+): Promise<{
   grupos: Array<{ id: GrupoDaLista; titulo: string; itens: ItemDaLista[] }>;
   total: number;
 }> {
   const linhas = await prisma.watchlistEntry.findMany({
-    where: { removedAt: null, title: { status: { not: 'merged' } } },
+    where: {
+      removedAt: null,
+      title: {
+        status: { not: 'merged' },
+        ...(tipo ? { mediaType: tipo === 'serie' ? 'series' : 'movie' } : {}),
+      },
+    },
     select: {
       pessoa: true,
       interest: true,
@@ -180,6 +191,8 @@ export async function listarLista(escopo?: EscopoDaLista): Promise<{
       title: {
         select: {
           id: true,
+          mediaType: true,
+          _count: { select: { seasons: true } },
           title: true,
           posterUrl: true,
           year: true,
@@ -228,8 +241,11 @@ export async function listarLista(escopo?: EscopoDaLista): Promise<{
             ? 'estreia_em_breve'
             : 'ja_disponivel';
 
+    const serie = titulo.mediaType === 'series';
     itens.push({
       titleId: titulo.id,
+      tipo: serie ? 'serie' : 'filme',
+      temporadas: serie && titulo._count.seasons > 0 ? titulo._count.seasons : null,
       titulo: titulo.title,
       posterUrl: titulo.posterUrl,
       ano: titulo.year,

@@ -119,6 +119,8 @@ export interface DetalheDoTitulo {
   notas: { imdb: string | null; rt: string | null; atualizadasEm: Date | null };
   generos: string[];
   diretores: PessoaDoTitulo[];
+  /** criação da série (`created_by` do TMDB); vazio em filme */
+  criadores: PessoaDoTitulo[];
   elenco: PessoaDoTitulo[];
   estudios: string[];
   tags: TagDoTitulo[];

@@ -161,3 +161,48 @@ soma:
   ficam vazias).
 - Conferido no banco de desenvolvimento: 54 observações → 81 comentários, os
   mesmos 81 do dump, texto idêntico.
+
+## Séries (`20261130120000_series`)
+
+Pedido da Carol (30/11/2026): séries nas abas Assistidos e Quero assistir.
+Uma série é só **começada** ou **finalizada**; o que dá para dizer além disso
+é quando cada temporada acabou. Só soma:
+
+- `ExternalSource` ganha `tmdb_tv`: o id de **série** do TMDB. Os ids de filme e
+  de série são espaços diferentes e colidem (o filme 1399 não é a série 1399),
+  então não podem dividir `source = 'tmdb'` no `@@unique([source, external_id])`.
+  De quebra, o matching do cinema e tudo o que filtra `source = 'tmdb'` nunca
+  pedem `/movie/{id}` com um id de série. O refresh de metadata lê as duas fontes.
+- `CreditRole` ganha `creator` (o `created_by` do TMDB, "Criação" no detalhe).
+- `SeriesStatus` (`COMECADA`, `FINALIZADA`).
+- `title_seasons`: as temporadas do TMDB, sem a 0 ("Especiais"); reescritas a
+  cada refresh.
+- `series_watches`: o acompanhamento (quem, status, data de fim opcional,
+  `removed_at`). Não é uma `watches` generalizada — o §1 da expansão pede
+  modelo próprio para o progresso de série.
+- `series_season_watches`: "acabamos a temporada N" (data com precisão, como
+  `watches`), uma linha por acompanhamento e temporada.
+
+SQL acrescentado à mão:
+
+```sql
+-- o par de title_external_ids_one_tmdb_per_title. Compara como texto: o
+-- Postgres não deixa usar um valor de enum na mesma transação que o criou
+CREATE UNIQUE INDEX IF NOT EXISTS title_external_ids_one_tmdb_tv_per_title
+  ON title_external_ids (title_id)
+  WHERE source::text = 'tmdb_tv';
+
+ALTER TABLE "series_watches" ADD CONSTRAINT "series_watches_participants_not_empty"
+  CHECK ("participants" IS NOT NULL AND cardinality("participants") >= 1);
+ALTER TABLE "series_watches" ADD CONSTRAINT "series_watches_finished_only_when_finalizada"
+  CHECK ("finished_on" IS NULL OR "status" = 'FINALIZADA');
+ALTER TABLE "series_watches" ADD CONSTRAINT "series_watches_finished_with_precision"
+  CHECK (("finished_on" IS NULL) = ("finished_precision" IS NULL));
+ALTER TABLE "title_seasons" ADD CONSTRAINT "title_seasons_number_positive"
+  CHECK ("season_number" >= 1);
+ALTER TABLE "series_season_watches" ADD CONSTRAINT "series_season_watches_number_positive"
+  CHECK ("season_number" >= 1);
+```
+
+O feed do CG continua só com filmes: o CG ainda não definiu as categorias de
+série (`feed.service.ts`).

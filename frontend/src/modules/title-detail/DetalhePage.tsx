@@ -4,6 +4,7 @@ import { IconeIngresso, IconeMais, IconeVoltar } from '../../shared/components/I
 import { RatingBadges } from '../../shared/components/RatingBadges';
 import { SeloDePessoa } from '../../shared/components/SeloDePessoa';
 import { useApi } from '../../shared/hooks/useApi';
+import { formatarDuracao } from '../../shared/formatos';
 import { formatarNota } from '../../shared/notas';
 import { PERFIL_DA_PESSOA, perfilDaPessoa } from '../../shared/pessoas';
 import type {
@@ -18,6 +19,7 @@ import { FormularioDeVisualizacao } from '../acervo/FormularioDeVisualizacao';
 import { TagsManuais } from '../tags/TagsManuais';
 import { Comentarios } from './Comentarios';
 import { IngressosComprados } from './IngressosComprados';
+import { AcompanhamentoDaSerieNoDetalhe, TemporadasDaSerie } from './SerieNoDetalhe';
 import { SessoesDoFilme } from './SessoesDoFilme';
 import styles from './DetalhePage.module.scss';
 
@@ -32,6 +34,10 @@ import styles from './DetalhePage.module.scss';
  * Tudo o que diz respeito ao casal — assistido, quero assistir, interesse,
  * notas — vem calculado do backend (`GET /library/titles/:id`); depois de cada
  * ação a tela pede o detalhe de novo, em vez de adivinhar o estado.
+ *
+ * Série (30/11/2026) usa a mesma página: "Criação" no lugar do diretor, as
+ * temporadas com os episódios, e o acompanhamento (começada/finalizada e o
+ * fim de cada temporada) no lugar do "Assistimos".
  */
 
 const MOTIVO: Record<string, string> = {
@@ -48,6 +54,16 @@ const STATUS_DE_PRODUCAO: Record<string, string> = {
   'In Production': 'Em produção',
   'Post Production': 'Em pós-produção',
   Canceled: 'Cancelado',
+};
+
+/** Os status do TMDB para série (são outros, e no feminino). */
+const STATUS_DA_SERIE: Record<string, string> = {
+  'Returning Series': 'Em exibição',
+  'In Production': 'Em produção',
+  Planned: 'Planejada',
+  Pilot: 'Piloto',
+  Ended: 'Encerrada',
+  Canceled: 'Cancelada',
 };
 
 /** 0, 0,5, 1 … 10 */
@@ -123,7 +139,18 @@ function Conteudo({
   const [removidoEm, setRemovidoEm] = useState<string | null>(null);
 
   const eu = dados.eu;
+  const serie = dados.tipo === 'serie';
   const minha = dados.pessoas.find((p) => p.pessoa === eu);
+  // série: o estado é o do acompanhamento em que eu estou; finalizada ganha
+  const meusAcompanhamentos = dados.acompanhamentos.filter((a) => a.participantes.includes(eu));
+  const estadoDaSerie = meusAcompanhamentos.some((a) => a.status === 'FINALIZADA')
+    ? 'Finalizada'
+    : meusAcompanhamentos.length > 0
+      ? 'Começada'
+      : null;
+  const statusDeProducao = dados.statusProducao
+    ? (serie ? STATUS_DA_SERIE : STATUS_DE_PRODUCAO)[dados.statusProducao]
+    : undefined;
   const noAcervo = dados.pessoas.some(
     (p) => p.assistiu || p.querAssistir || p.nota !== null || p.comentario !== null,
   );
@@ -183,7 +210,8 @@ function Conteudo({
     });
 
   const removerDoCatalogo = () => {
-    if (!window.confirm(`Remover "${dados.titulo}" do catálogo de vocês? Visualizações, lista e notas saem juntas.`)) {
+    const oQue = serie ? 'Acompanhamentos, lista e notas saem juntos.' : 'Visualizações, lista e notas saem juntas.';
+    if (!window.confirm(`Remover "${dados.titulo}" do catálogo de vocês? ${oQue}`)) {
       return;
     }
     void agir(async () => {
@@ -224,8 +252,10 @@ function Conteudo({
 
         <div className={styles.identidade}>
           <ul className={styles.chips} aria-label="Estado">
-            <li className={`${styles.chip} ${styles.chipTipo}`}>Filmes</li>
-            {minha?.assistiu ? (
+            <li className={`${styles.chip} ${styles.chipTipo}`}>{serie ? 'Séries' : 'Filmes'}</li>
+            {serie && estadoDaSerie ? (
+              <li className={`${styles.chip} ${styles.chipEstado}`}>{estadoDaSerie}</li>
+            ) : minha?.assistiu ? (
               <li className={`${styles.chip} ${styles.chipEstado}`}>Assistido</li>
             ) : minha?.querAssistir ? (
               <li className={`${styles.chip} ${styles.chipEstado}`}>Quero assistir</li>
@@ -243,7 +273,11 @@ function Conteudo({
             <p className={styles.original}>{dados.tituloOriginal}</p>
           ) : null}
 
-          {dados.diretores.length > 0 ? (
+          {serie && dados.criadores.length > 0 ? (
+            <p className={styles.direcao}>Criação: {dados.criadores.map((d) => d.nome).join(', ')}</p>
+          ) : null}
+
+          {!serie && dados.diretores.length > 0 ? (
             <p className={styles.direcao}>Dir. {dados.diretores.map((d) => d.nome).join(', ')}</p>
           ) : null}
         </div>
@@ -296,9 +330,11 @@ function Conteudo({
             </>
           ) : (
             <p className={styles.vazio}>
-              {dados.statusProducao && dados.statusProducao !== 'Released'
-                ? 'O filme ainda não foi lançado e a sinopse não foi divulgada.'
-                : 'O TMDB não tem sinopse deste filme, nem em português nem em inglês.'}
+              {serie
+                ? 'O TMDB não tem sinopse desta série, nem em português nem em inglês.'
+                : dados.statusProducao && dados.statusProducao !== 'Released'
+                  ? 'O filme ainda não foi lançado e a sinopse não foi divulgada.'
+                  : 'O TMDB não tem sinopse deste filme, nem em português nem em inglês.'}
             </p>
           )}
         </Secao>
@@ -341,13 +377,15 @@ function Conteudo({
         <div className={styles.linhaDeFatos}>
           {dados.estreia ? (
             <p className={styles.estreia}>
-              Estreia{dados.estreia.mundial ? ' (mundial)' : ''}: {formatarDia(dados.estreia.data)}
+              {/* série não tem data do Brasil no TMDB: "(mundial)" seria ruído em todas */}
+              Estreia{dados.estreia.mundial && !serie ? ' (mundial)' : ''}: {formatarDia(dados.estreia.data)}
             </p>
           ) : (
             <p className={styles.estreia}>Sem data de estreia</p>
           )}
-          {dados.statusProducao && STATUS_DE_PRODUCAO[dados.statusProducao] ? (
-            <p className={styles.estreia}>{STATUS_DE_PRODUCAO[dados.statusProducao]}</p>
+          {statusDeProducao ? <p className={styles.estreia}>{statusDeProducao}</p> : null}
+          {serie && dados.duracaoMinutos ? (
+            <p className={styles.estreia}>Episódios de ~{formatarDuracao(dados.duracaoMinutos)}</p>
           ) : null}
           <RatingBadges imdb={dados.notas.imdb} rt={dados.notas.rt} />
         </div>
@@ -379,7 +417,9 @@ function Conteudo({
                   Na sua lista · tirar
                 </button>
               ) : (
-                <span className={styles.dica}>Marcar estrelas põe o filme na sua lista</span>
+                <span className={styles.dica}>
+                  Marcar estrelas põe {serie ? 'a série' : 'o filme'} na sua lista
+                </span>
               )}
             </div>
           ) : null}
@@ -419,7 +459,9 @@ function Conteudo({
                           ? 'sem nota'
                           : p.querAssistir
                             ? `quer ver${p.interesse ? ` · ${'★'.repeat(p.interesse)}` : ''}`
-                            : 'não viu'}
+                            : serie
+                              ? 'não está vendo'
+                              : 'não viu'}
                     </span>
                   )}
                 </li>
@@ -433,84 +475,105 @@ function Conteudo({
           <Comentarios titleId={dados.id} eu={eu} pessoas={dados.pessoas} corDe={corDe} aoMudar={recarregar} />
         </Secao>
 
+        {/* série: temporadas do TMDB e o acompanhamento, no lugar do "Assistimos" */}
+        {serie ? (
+          <>
+            <Secao rotulo="Temporadas">
+              <TemporadasDaSerie temporadas={dados.temporadas} />
+            </Secao>
+            <Secao rotulo="Acompanhamento">
+              <AcompanhamentoDaSerieNoDetalhe
+                titleId={dados.id}
+                eu={eu}
+                temporadas={dados.temporadas}
+                acompanhamentos={dados.acompanhamentos}
+                corDe={corDe}
+                aoMudar={recarregar}
+              />
+            </Secao>
+          </>
+        ) : null}
+
         {/* 11. assistimos */}
-        <Secao rotulo="Assistimos">
-          {saiuDaLista ? (
-            <div className={styles.faixaInterna} role="status">
-              <span>Removido da lista de quem assistiu.</span>
+        {!serie ? (
+          <Secao rotulo="Assistimos">
+            {saiuDaLista ? (
+              <div className={styles.faixaInterna} role="status">
+                <span>Removido da lista de quem assistiu.</span>
+                <button
+                  type="button"
+                  className={styles.desfazer}
+                  disabled={enviando}
+                  onClick={() => void desfazerSaidaDaLista(saiuDaLista)}
+                >
+                  Desfazer
+                </button>
+              </div>
+            ) : null}
+
+            {dados.visualizacoes.length > 0 ? (
+              <ul className={styles.visualizacoes}>
+                {dados.visualizacoes.map((v) => (
+                  <li key={v.id} className={styles.visualizacao}>
+                    <span className={styles.quando}>{formatarDataDaVisualizacao(v)}</span>
+                    <span className={styles.onde}>
+                      {v.local === 'CASA'
+                        ? '🏠 Em casa'
+                        : `🎬 ${[v.cinema ?? 'Cinema', v.tipoSala].filter(Boolean).join(' · ')}`}
+                    </span>
+                    <span className={styles.quem}>
+                      {v.participantes.map((pessoa) => (
+                        <SeloDePessoa
+                          key={pessoa}
+                          perfilId={PERFIL_DA_PESSOA[pessoa]}
+                          acento={corDe(pessoa)?.acento ?? '#A79FB5'}
+                          tamanho={22}
+                          rotulo={corDe(pessoa)?.nome}
+                        />
+                      ))}
+                    </span>
+                    <button
+                      type="button"
+                      className={styles.remover}
+                      aria-label="Remover esta visualização"
+                      disabled={enviando}
+                      onClick={() => removerVisualizacao(v)}
+                    >
+                      ×
+                    </button>
+                    {v.observacao ? <span className={styles.observacao}>{v.observacao}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : !registrando ? (
+              <p className={styles.vazio}>Nenhuma visualização registrada.</p>
+            ) : null}
+
+            {registrando ? (
+              <FormularioDeVisualizacao
+                eu={eu}
+                // §4.2: no detalhe de um filme em cartaz, o formulário já vem no
+                // cinema e com a data de hoje
+                inicial={dados.emCartaz ? { local: 'CINEMA' } : undefined}
+                enviando={enviando}
+                erro={erro}
+                aoEnviar={(corpo) => void registrar(corpo)}
+                aoCancelar={() => setRegistrando(false)}
+              />
+            ) : (
               <button
                 type="button"
-                className={styles.desfazer}
-                disabled={enviando}
-                onClick={() => void desfazerSaidaDaLista(saiuDaLista)}
+                className={styles.primario}
+                onClick={() => {
+                  setErro(null);
+                  setRegistrando(true);
+                }}
               >
-                Desfazer
+                Registrar que assistimos
               </button>
-            </div>
-          ) : null}
-
-          {dados.visualizacoes.length > 0 ? (
-            <ul className={styles.visualizacoes}>
-              {dados.visualizacoes.map((v) => (
-                <li key={v.id} className={styles.visualizacao}>
-                  <span className={styles.quando}>{formatarDataDaVisualizacao(v)}</span>
-                  <span className={styles.onde}>
-                    {v.local === 'CASA'
-                      ? '🏠 Em casa'
-                      : `🎬 ${[v.cinema ?? 'Cinema', v.tipoSala].filter(Boolean).join(' · ')}`}
-                  </span>
-                  <span className={styles.quem}>
-                    {v.participantes.map((pessoa) => (
-                      <SeloDePessoa
-                        key={pessoa}
-                        perfilId={PERFIL_DA_PESSOA[pessoa]}
-                        acento={corDe(pessoa)?.acento ?? '#A79FB5'}
-                        tamanho={22}
-                        rotulo={corDe(pessoa)?.nome}
-                      />
-                    ))}
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.remover}
-                    aria-label="Remover esta visualização"
-                    disabled={enviando}
-                    onClick={() => removerVisualizacao(v)}
-                  >
-                    ×
-                  </button>
-                  {v.observacao ? <span className={styles.observacao}>{v.observacao}</span> : null}
-                </li>
-              ))}
-            </ul>
-          ) : !registrando ? (
-            <p className={styles.vazio}>Nenhuma visualização registrada.</p>
-          ) : null}
-
-          {registrando ? (
-            <FormularioDeVisualizacao
-              eu={eu}
-              // §4.2: no detalhe de um filme em cartaz, o formulário já vem no
-              // cinema e com a data de hoje
-              inicial={dados.emCartaz ? { local: 'CINEMA' } : undefined}
-              enviando={enviando}
-              erro={erro}
-              aoEnviar={(corpo) => void registrar(corpo)}
-              aoCancelar={() => setRegistrando(false)}
-            />
-          ) : (
-            <button
-              type="button"
-              className={styles.primario}
-              onClick={() => {
-                setErro(null);
-                setRegistrando(true);
-              }}
-            >
-              Registrar que assistimos
-            </button>
-          )}
-        </Secao>
+            )}
+          </Secao>
+        ) : null}
 
         {/* 12. se estiver em cartaz: as sessões e o ingresso.com */}
         {dados.emCartaz ? (
@@ -590,12 +653,12 @@ function Conteudo({
                 className={styles.campo}
                 value={justwatch}
                 onChange={(e) => setJustwatch(e.target.value)}
-                placeholder="https://br.justwatch.com/br/filme/…"
+                placeholder={serie ? 'https://br.justwatch.com/br/serie/…' : 'https://br.justwatch.com/br/filme/…'}
                 inputMode="url"
               />
               <span className={styles.dica}>
-                Cole o endereço da página do filme no JustWatch: daí em diante, "Onde assistir" vai direto
-                para ela.
+                Cole o endereço da página {serie ? 'da série' : 'do filme'} no JustWatch: daí em diante, "Onde
+                assistir" vai direto para ela.
               </span>
             </label>
             <button type="button" className={styles.contorno} disabled={enviando} onClick={() => void salvarJustwatch()}>
@@ -612,7 +675,7 @@ function Conteudo({
           </button>
         ) : null}
 
-        <p className={styles.atribuicao}>Dados de filmes: TMDB</p>
+        <p className={styles.atribuicao}>Dados de {serie ? 'séries' : 'filmes'}: TMDB</p>
       </main>
     </div>
   );

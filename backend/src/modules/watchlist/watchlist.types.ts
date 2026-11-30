@@ -14,8 +14,14 @@ export interface QuemQuer {
  */
 export type GrupoDaLista = 'em_cartaz' | 'estreia_em_breve' | 'ja_disponivel' | 'sem_data';
 
+/** Filme ou série (30/11/2026); o mesmo `TipoDeTitulo` do `library`. */
+export type TipoNaLista = 'filme' | 'serie';
+
 export interface ItemDaLista {
   titleId: string;
+  tipo: TipoNaLista;
+  /** série: quantas temporadas o TMDB conhece; `null` em filme ou sem metadata */
+  temporadas: number | null;
   titulo: string;
   posterUrl: string | null;
   ano: number | null;

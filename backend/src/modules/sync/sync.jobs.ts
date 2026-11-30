@@ -30,7 +30,7 @@ import { decidirERegistrar, FontesDeProducao } from '../matching';
 import type { EventoParaMatching } from '../matching';
 import { OmdbClient, cotaDoOmdb, precisaAtualizarNotas } from '../omdb';
 import { recalcularTodasAsTagsAuto } from '../tags';
-import { TmdbClient, normalizarMetadata, precisaAtualizarMetadata } from '../tmdb';
+import { TmdbClient, normalizarMetadata, precisaAtualizarMetadata, precisaAtualizarSerie } from '../tmdb';
 import type { ContextoDoJob } from './sync.runs';
 
 const log = logger.child({ module: 'sync:jobs' });
@@ -280,8 +280,11 @@ const COLUNAS_DO_ACERVO_DESDE = new Date('2026-11-18T12:00:00Z');
  */
 export async function jobMetadataTmdb(ctx: ContextoDoJob): Promise<void> {
   const candidatos = await prisma.titleExternalId.findMany({
-    where: { source: 'tmdb', title: { status: 'matched' } },
+    // séries (`tmdb_tv`, 30/11/2026) entram junto: temporada nova só aparece
+    // no app depois de um refresh
+    where: { source: { in: ['tmdb', 'tmdb_tv'] }, title: { status: 'matched' } },
     select: {
+      source: true,
       externalId: true,
       titleId: true,
       title: {
@@ -299,7 +302,9 @@ export async function jobMetadataTmdb(ctx: ContextoDoJob): Promise<void> {
   const vencidos = candidatos
     .filter(
       (c) =>
-        precisaAtualizarMetadata(c.title, tmdbConfig.refresh, agora) ||
+        (c.source === 'tmdb_tv'
+          ? precisaAtualizarSerie(c.title, tmdbConfig.refresh, agora)
+          : precisaAtualizarMetadata(c.title, tmdbConfig.refresh, agora)) ||
         // metadata gravada antes das colunas do acervo existirem: sem isto, um
         // filme refrescado na véspera do deploy passaria até 90 dias sem a
         // estreia do Brasil separada e apareceria como "Estreia (mundial)"
@@ -322,9 +327,12 @@ export async function jobMetadataTmdb(ctx: ContextoDoJob): Promise<void> {
 
   const tmdb = new TmdbClient({ syncRunId: ctx.syncRunId });
 
-  for (const { externalId } of daVez) {
+  for (const { source, externalId } of daVez) {
     try {
-      const metadata = await tmdb.obterMetadata(Number(externalId));
+      const metadata =
+        source === 'tmdb_tv'
+          ? await tmdb.obterMetadataDaSerie(Number(externalId))
+          : await tmdb.obterMetadata(Number(externalId));
       await prisma.$transaction((tx) => upsertPorTmdbId(tx, metadata));
       ctx.contagens.matchedCount += 1;
     } catch (erro) {

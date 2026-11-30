@@ -4,12 +4,16 @@ import { lerCorpo, textoDaQuery } from '../../shared/validacao';
 import { pessoaDaRequisicao } from '../users/users.pessoa';
 import { adicionarALista, listarLista, restaurarNaLista, tirarDaLista } from './watchlist.service';
 
-/** `GET /watchlist?escopo=CAT|BEAR|AMBOS` — sem escopo, as duas listas. */
+/**
+ * `GET /watchlist?escopo=CAT|BEAR|AMBOS&tipo=filme|serie` — sem escopo, as
+ * duas listas; sem tipo, filmes e séries.
+ */
 export async function getWatchlist(req: Request, res: Response): Promise<void> {
-  const { escopo } = lerCorpo(z.object({ escopo: z.enum(['CAT', 'BEAR', 'AMBOS']).optional() }), {
-    escopo: textoDaQuery(req.query.escopo),
-  });
-  res.json(await listarLista(escopo));
+  const { escopo, tipo } = lerCorpo(
+    z.object({ escopo: z.enum(['CAT', 'BEAR', 'AMBOS']).optional(), tipo: z.enum(['filme', 'serie']).optional() }),
+    { escopo: textoDaQuery(req.query.escopo), tipo: textoDaQuery(req.query.tipo) },
+  );
+  res.json(await listarLista(escopo, tipo));
 }
 
 const corpoDoPut = z.object({

@@ -1,16 +1,21 @@
 import type { Pessoa } from '@prisma/client';
 import type { DetalheDoTitulo, PessoaDoTitulo } from '../catalog/catalog.types';
+import type { AcompanhamentoDaSerie } from '../series/series.types';
 import type { VisualizacaoDoTitulo } from '../watches/watches.types';
+
+/** Filme ou série: o mesmo `Title`, com `mediaType` (30/11/2026). */
+export type TipoDeTitulo = 'filme' | 'serie';
 
 /** Um resultado da busca do "+" (cineon-expansao §4.1). */
 export interface ResultadoDaBusca {
+  tipo: TipoDeTitulo;
   tmdbId: number;
   titulo: string;
   /** só quando difere do título em português */
   tituloOriginal: string | null;
   ano: number | null;
   posterUrl: string | null;
-  /** pode vir vazio: filme não lançado, ou o pedido dos créditos falhou */
+  /** pode vir vazio: filme não lançado, ou o pedido dos créditos falhou; sempre vazio em série */
   diretores: string[];
   /** o filme já está no catálogo (entrou pelo cinema ou pelo "+") */
   titleId: string | null;
@@ -26,6 +31,7 @@ export interface GrupoDeProvedores {
 /** O que cada pessoa tem com o filme. Tudo derivado, nada gravado como status (§3.3). */
 export interface SituacaoDaPessoa {
   pessoa: Pessoa;
+  /** em série: está em algum acompanhamento (começada ou finalizada) */
   assistiu: boolean;
   querAssistir: boolean;
   /** 1–5, quando está na lista */
@@ -67,4 +73,19 @@ export interface DetalheDoAcervo extends Omit<DetalheDoTitulo, 'elenco'> {
   eu: Pessoa;
   pessoas: SituacaoDaPessoa[];
   visualizacoes: VisualizacaoDoTitulo[];
+
+  // ── séries (30/11/2026) ───────────────────────────────────
+  tipo: TipoDeTitulo;
+  /** as temporadas que o TMDB conhece, sem os especiais; vazio em filme */
+  temporadas: TemporadaDaSerie[];
+  /** quem está vendo a série e até onde; vazio em filme */
+  acompanhamentos: AcompanhamentoDaSerie[];
+}
+
+export interface TemporadaDaSerie {
+  numero: number;
+  nome: string | null;
+  episodios: number | null;
+  /** `AAAA-MM-DD` do primeiro episódio da temporada */
+  estreia: string | null;
 }

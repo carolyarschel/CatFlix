@@ -9,7 +9,8 @@ export interface CreditoNormalizado {
   tmdbId: number;
   name: string;
   profileUrl: string | null;
-  role: 'director' | 'cast';
+  /** `creator` só em série: o `created_by` do TMDB */
+  role: 'director' | 'cast' | 'creator';
   character: string | null;
   order: number | null;
 }
@@ -22,7 +23,24 @@ export interface ProvedorNormalizado {
   prioridade: number | null;
 }
 
+/** Uma temporada de série, sem os especiais (temporada 0). */
+export interface TemporadaNormalizada {
+  numero: number;
+  nome: string | null;
+  episodios: number | null;
+  estreia: Date | null;
+  posterUrl: string | null;
+}
+
 export interface MetadataNormalizada {
+  /**
+   * Ausente = filme, o caso de sempre (o matching e os testes montam metadata
+   * de filme sem dizer). Com `series`, `tmdbId` é um id de `/tv/{id}` e vai
+   * para a fonte `tmdb_tv`.
+   */
+  mediaType?: 'movie' | 'series';
+  /** só em série */
+  temporadas?: TemporadaNormalizada[];
   tmdbId: number;
   /** ponte para o OMDb; null significa "sem notas possíveis" */
   imdbId: string | null;
@@ -39,6 +57,7 @@ export interface MetadataNormalizada {
   overviewLanguage: string | null;
   /** Rumored, Planned, In Production, Post Production, Released, Canceled… */
   productionStatus: string | null;
+  /** em série, a duração típica de um episódio */
   runtimeMinutes: number | null;
   /** estreia ORIGINAL (o `release_date` do TMDB) */
   releaseDate: Date | null;
@@ -66,6 +85,15 @@ export interface MetadataNormalizada {
   provedores: ProvedorNormalizado[] | null;
   companies: Array<{ tmdbId: number; name: string; logoUrl: string | null; originCountry: string | null }>;
   credits: CreditoNormalizado[];
+}
+
+/** Um resultado da busca de séries do "+". */
+export interface CandidatoSerie {
+  tmdbId: number;
+  title: string;
+  originalTitle: string | null;
+  year: number | null;
+  posterUrl: string | null;
 }
 
 /** Candidato de busca, com o mínimo que o matching precisa para pontuar. */

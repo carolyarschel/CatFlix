@@ -5,10 +5,15 @@ import { PESSOA_DO_PERFIL, outraPessoa, perfilDaPessoa } from '../../shared/pess
 import { useApi } from '../../shared/hooks/useApi';
 import type {
   DadosDaVisualizacao,
+  DadosDoAcompanhamento,
   PerfilDoApp,
   RespostaDaVisualizacao,
+  RespostaDoAcompanhamento,
   ResultadoDaBusca,
+  StatusDaSerie,
+  TipoDeTitulo,
 } from '../../shared/api/tipos';
+import { FormularioDeSerie } from './FormularioDeSerie';
 import { FormularioDeVisualizacao } from './FormularioDeVisualizacao';
 import styles from './AdicionarPage.module.scss';
 
@@ -21,6 +26,10 @@ import styles from './AdicionarPage.module.scss';
  *
  * **Nunca duplica:** o backend reaproveita o filme que já entrou pelo cinema
  * (`POST /library/titles`), e o resultado da busca já diz "No catálogo".
+ *
+ * Séries (30/11/2026): o seletor "Filmes | Séries" troca a busca do TMDB, e
+ * a série ganha as opções dela — "Começamos a ver" ou "Já terminamos" no
+ * lugar de "Já assistimos".
  *
  * Não há "nenhum resultado, cria assim mesmo" (§4.1). O que existe é o link
  * discreto "Não encontrei o filme" (§3.5), depois de uma busca: o filme entra
@@ -40,6 +49,7 @@ type Etapa =
   | { tipo: 'manual' }
   | { tipo: 'opcoes'; filme: Filme }
   | { tipo: 'assistimos'; filme: Filme }
+  | { tipo: 'serie'; filme: Filme; status: StatusDaSerie }
   | { tipo: 'feito'; filme: Filme; titleId: string; mensagem: string; removidos: string[] };
 
 export function AdicionarPage({
@@ -55,6 +65,7 @@ export function AdicionarPage({
   const perfis = useApi<{ itens: PerfilDoApp[] }>('/users');
   const nomeDoOutro = perfis.dados ? perfilDaPessoa(perfis.dados.itens, outraPessoa(eu))?.nome : null;
 
+  const [tipo, setTipo] = useState<TipoDeTitulo>('filme');
   const [termo, setTermo] = useState('');
   const [resultados, setResultados] = useState<ResultadoDaBusca[] | null>(null);
   const [buscando, setBuscando] = useState(false);
@@ -82,7 +93,7 @@ export function AdicionarPage({
     const espera = window.setTimeout(() => {
       setBuscando(true);
       api
-        .get<{ itens: ResultadoDaBusca[] }>('/tmdb/search', { query: { q }, signal: controller.signal })
+        .get<{ itens: ResultadoDaBusca[] }>('/tmdb/search', { query: { q, tipo }, signal: controller.signal })
         .then((r) => {
           setResultados(r.itens);
           setErroDaBusca(null);
@@ -100,7 +111,7 @@ export function AdicionarPage({
       window.clearTimeout(espera);
       controller.abort();
     };
-  }, [termo]);
+  }, [termo, tipo]);
 
   /** O id do filme no catálogo: o que já existe, ou o que o "+" acabou de criar. */
   async function garantirTitulo(filme: Filme): Promise<string> {
@@ -111,10 +122,13 @@ export function AdicionarPage({
       manualCriado.current = { filme, titleId: r.titleId };
       return r.titleId;
     }
-    const r = await api.post<{ titleId: string }>('/library/titles', { tmdbId: filme.tmdbId });
+    const r = await api.post<{ titleId: string }>('/library/titles', { tmdbId: filme.tmdbId, tipo: filme.tipo });
     // a busca na tela passa a saber que ele está no catálogo
-    setResultados((atuais) =>
-      atuais?.map((x) => (x.tmdbId === filme.tmdbId ? { ...x, titleId: r.titleId } : x)) ?? null,
+    setResultados(
+      (atuais) =>
+        atuais?.map((x) =>
+          x.tmdbId === filme.tmdbId && x.tipo === filme.tipo ? { ...x, titleId: r.titleId } : x,
+        ) ?? null,
     );
     return r.titleId;
   }
@@ -164,6 +178,24 @@ export function AdicionarPage({
     });
   }
 
+  function comecarSerie(filme: Filme, dados: DadosDoAcompanhamento) {
+    void executar(async () => {
+      const titleId = await garantirTitulo(filme);
+      const r = await api.post<RespostaDoAcompanhamento>(`/titles/${titleId}/series-watches`, dados);
+      setDesfeito(false);
+      setEtapa({
+        tipo: 'feito',
+        filme,
+        titleId,
+        mensagem:
+          dados.status === 'FINALIZADA'
+            ? 'Série finalizada no acervo de vocês.'
+            : 'Série começada. O fim de cada temporada vocês marcam na página dela.',
+        removidos: r.removidosDaLista.map((x) => x.id),
+      });
+    });
+  }
+
   function desfazerRemocaoDaLista(ids: string[]) {
     void executar(async () => {
       await api.post('/watchlist/restaurar', { ids });
@@ -173,10 +205,20 @@ export function AdicionarPage({
 
   function voltarUmPasso() {
     setErro(null);
-    if (etapa.tipo === 'assistimos') return setEtapa({ tipo: 'opcoes', filme: etapa.filme });
+    if (etapa.tipo === 'assistimos' || etapa.tipo === 'serie') {
+      return setEtapa({ tipo: 'opcoes', filme: etapa.filme });
+    }
     if (etapa.tipo === 'opcoes') return setEtapa(etapa.filme.manual ? { tipo: 'manual' } : { tipo: 'buscar' });
     if (etapa.tipo === 'manual') return setEtapa({ tipo: 'buscar' });
     aoVoltar();
+  }
+
+  function trocarTipo(novo: TipoDeTitulo) {
+    if (novo === tipo) return;
+    setTipo(novo);
+    setResultados(null);
+    setErroDaBusca(null);
+    campo.current?.focus();
   }
 
   function adicionarOutro() {
@@ -194,11 +236,30 @@ export function AdicionarPage({
         <button type="button" className={styles.voltar} onClick={voltarUmPasso} aria-label="Voltar">
           <IconeVoltar />
         </button>
-        <h1 className={styles.titulo}>Adicionar filme</h1>
+        <h1 className={styles.titulo}>{tipo === 'serie' ? 'Adicionar série' : 'Adicionar filme'}</h1>
       </header>
 
       {etapa.tipo === 'buscar' ? (
         <main className={styles.conteudo}>
+          <div className={styles.tipos} role="group" aria-label="Buscar filme ou série">
+            {(
+              [
+                ['filme', 'Filmes'],
+                ['serie', 'Séries'],
+              ] as const
+            ).map(([valor, rotulo]) => (
+              <button
+                key={valor}
+                type="button"
+                className={tipo === valor ? `${styles.tipo} ${styles.tipoAtivo}` : styles.tipo}
+                aria-pressed={tipo === valor}
+                onClick={() => trocarTipo(valor)}
+              >
+                {rotulo}
+              </button>
+            ))}
+          </div>
+
           <label className={styles.busca}>
             <IconeBusca tamanho={20} />
             <input
@@ -207,8 +268,8 @@ export function AdicionarPage({
               type="search"
               value={termo}
               onChange={(e) => setTermo(e.target.value)}
-              placeholder="Nome do filme"
-              aria-label="Buscar filme no TMDB"
+              placeholder={tipo === 'serie' ? 'Nome da série' : 'Nome do filme'}
+              aria-label={tipo === 'serie' ? 'Buscar série no TMDB' : 'Buscar filme no TMDB'}
               autoFocus
               enterKeyHint="search"
             />
@@ -229,7 +290,7 @@ export function AdicionarPage({
           {resultados && resultados.length > 0 ? (
             <ul className={styles.resultados} aria-busy={buscando}>
               {resultados.map((r) => (
-                <li key={r.tmdbId}>
+                <li key={`${r.tipo}-${r.tmdbId}`}>
                   <button
                     type="button"
                     className={styles.resultado}
@@ -250,14 +311,15 @@ export function AdicionarPage({
             </ul>
           ) : null}
 
-          {/* §3.5: discreto, e só depois de uma busca */}
-          {resultados ? (
+          {/* §3.5: discreto, e só depois de uma busca. Só para filme: a fila
+              Revisar liga o órfão a um FILME do TMDB */}
+          {resultados && tipo === 'filme' ? (
             <button type="button" className={styles.naoEncontrei} onClick={() => setEtapa({ tipo: 'manual' })}>
               Não encontrei o filme
             </button>
           ) : null}
 
-          <p className={styles.atribuicao}>Busca e dados de filmes: TMDB</p>
+          <p className={styles.atribuicao}>Busca e dados de filmes e séries: TMDB</p>
         </main>
       ) : etapa.tipo === 'manual' ? (
         <main className={styles.conteudo}>
@@ -266,7 +328,17 @@ export function AdicionarPage({
             aoContinuar={(titulo, ano) =>
               setEtapa({
                 tipo: 'opcoes',
-                filme: { manual: true, tmdbId: 0, titulo, ano, tituloOriginal: null, posterUrl: null, diretores: [], titleId: null },
+                filme: {
+                  manual: true,
+                  tipo: 'filme',
+                  tmdbId: 0,
+                  titulo,
+                  ano,
+                  tituloOriginal: null,
+                  posterUrl: null,
+                  diretores: [],
+                  titleId: null,
+                },
               })
             }
           />
@@ -283,14 +355,35 @@ export function AdicionarPage({
 
           {etapa.tipo === 'opcoes' ? (
             <div className={styles.opcoes}>
-              <button
-                type="button"
-                className={styles.primario}
-                disabled={enviando}
-                onClick={() => setEtapa({ tipo: 'assistimos', filme: etapa.filme })}
-              >
-                Já assistimos
-              </button>
+              {etapa.filme.tipo === 'serie' ? (
+                <>
+                  <button
+                    type="button"
+                    className={styles.primario}
+                    disabled={enviando}
+                    onClick={() => setEtapa({ tipo: 'serie', filme: etapa.filme, status: 'COMECADA' })}
+                  >
+                    Começamos a ver
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.secundario}
+                    disabled={enviando}
+                    onClick={() => setEtapa({ tipo: 'serie', filme: etapa.filme, status: 'FINALIZADA' })}
+                  >
+                    Já terminamos
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.primario}
+                  disabled={enviando}
+                  onClick={() => setEtapa({ tipo: 'assistimos', filme: etapa.filme })}
+                >
+                  Já assistimos
+                </button>
+              )}
               <button
                 type="button"
                 className={styles.secundario}
@@ -313,7 +406,13 @@ export function AdicionarPage({
                 disabled={enviando}
                 onClick={() => abrirDetalhe(etapa.filme)}
               >
-                {etapa.filme.titleId ? 'Abrir o filme' : 'Só abrir o filme'}
+                {etapa.filme.tipo === 'serie'
+                  ? etapa.filme.titleId
+                    ? 'Abrir a série'
+                    : 'Só abrir a série'
+                  : etapa.filme.titleId
+                    ? 'Abrir o filme'
+                    : 'Só abrir o filme'}
               </button>
               {etapa.filme.manual ? (
                 <p className={styles.aviso}>
@@ -335,6 +434,17 @@ export function AdicionarPage({
               enviando={enviando}
               erro={erro}
               aoEnviar={(dados) => registrar(etapa.filme, dados)}
+              aoCancelar={() => setEtapa({ tipo: 'opcoes', filme: etapa.filme })}
+            />
+          ) : null}
+
+          {etapa.tipo === 'serie' ? (
+            <FormularioDeSerie
+              eu={eu}
+              statusInicial={etapa.status}
+              enviando={enviando}
+              erro={erro}
+              aoEnviar={(dados) => comecarSerie(etapa.filme, dados)}
               aoCancelar={() => setEtapa({ tipo: 'opcoes', filme: etapa.filme })}
             />
           ) : null}
@@ -369,7 +479,7 @@ export function AdicionarPage({
               ) : null}
 
               <button type="button" className={styles.primario} onClick={() => aoAbrir(etapa.titleId)}>
-                Abrir o filme
+                {etapa.filme.tipo === 'serie' ? 'Abrir a série' : 'Abrir o filme'}
               </button>
               <button type="button" className={styles.secundario} onClick={adicionarOutro}>
                 Adicionar outro
@@ -446,9 +556,10 @@ function FormularioManual({
   );
 }
 
-/** "2025 · Dir. Zach Cregger" — sem ano ou sem diretor, a parte some. */
+/** "2025 · Dir. Zach Cregger" — sem ano ou sem diretor, a parte some. Série: "2010 · Série". */
 function linhaDoFilme(f: Filme): string {
   if (f.manual) return [f.ano ? String(f.ano) : 'Sem data', 'Fora do TMDB'].join(' · ');
+  if (f.tipo === 'serie') return [f.ano ? String(f.ano) : 'Sem data', 'Série'].join(' · ');
   return [f.ano ? String(f.ano) : 'Sem data', f.diretores.length ? `Dir. ${f.diretores.join(', ')}` : null]
     .filter(Boolean)
     .join(' · ');

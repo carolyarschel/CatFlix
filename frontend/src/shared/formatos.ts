@@ -25,3 +25,10 @@ export function formatarIdade(horas: number | null): string {
   const dias = Math.round(horas / 24);
   return dias === 1 ? '1 dia' : `${dias} dias`;
 }
+
+/** "1 filme", "12 séries", "30 títulos" — conforme o filtro de tipo das abas do acervo. */
+export function contarTitulos(total: number, tipo: '' | 'filme' | 'serie'): string {
+  const [um, varios] =
+    tipo === 'filme' ? ['filme', 'filmes'] : tipo === 'serie' ? ['série', 'séries'] : ['título', 'títulos'];
+  return total === 1 ? `1 ${um}` : `${total} ${varios}`;
+}

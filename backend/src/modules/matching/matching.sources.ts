@@ -73,6 +73,9 @@ export class FontesDeProducao implements FontesDeMatching {
       LEFT JOIN title_external_ids e
         ON e.title_id = t.id AND e.source = 'tmdb'
       WHERE t.status <> 'not_a_film'
+        -- o ingresso só vende filme: uma série do acervo com nome parecido
+        -- ("Duna: A Profecia") não é duplicata de evento de cinema
+        AND t.media_type = 'movie'
         AND (t.normalized_title % ${normalizado}
              OR t.normalized_original_title % ${normalizado})
       ORDER BY similarity(t.normalized_title, ${normalizado}) DESC

@@ -151,6 +151,72 @@ export const tmdbCreditsSchema = z.object({
   crew: z.array(tmdbCrewSchema).nullish(),
 });
 
+// ── séries (30/11/2026) ─────────────────────────────────────
+
+/** Um resultado de `search/tv`: `name` no lugar de `title`, `first_air_date` no de `release_date`. */
+export const tmdbTvSearchResultSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  original_name: z.string().nullish(),
+  first_air_date: z.string().nullish(),
+  overview: z.string().nullish(),
+  poster_path: z.string().nullish(),
+  popularity: z.number().nullish(),
+});
+
+export const tmdbTvSearchResponseSchema = z.object({
+  page: z.number().int(),
+  total_results: z.number().int(),
+  total_pages: z.number().int(),
+  results: z.array(tmdbTvSearchResultSchema),
+});
+
+/**
+ * `/tv/{id}` com `credits,external_ids,watch/providers`. Os blocos que a
+ * série divide com o filme (gêneros, estúdios, créditos, provedores, ids
+ * externos) têm o mesmo formato, e reaproveitam os schemas de cima.
+ */
+export const tmdbTvSchema = tmdbMovieSchema
+  .pick({
+    id: true,
+    original_language: true,
+    overview: true,
+    status: true,
+    poster_path: true,
+    backdrop_path: true,
+    vote_average: true,
+    vote_count: true,
+    genres: true,
+    production_companies: true,
+    credits: true,
+    'watch/providers': true,
+    external_ids: true,
+  })
+  .extend({
+    name: z.string(),
+    original_name: z.string().nullish(),
+    first_air_date: z.string().nullish(),
+    last_air_date: z.string().nullish(),
+    /** minutos por episódio; o TMDB costuma devolver vazio em série nova */
+    episode_run_time: z.array(z.number().int()).nullish(),
+    number_of_seasons: z.number().int().nullish(),
+    number_of_episodes: z.number().int().nullish(),
+    created_by: z
+      .array(z.object({ id: z.number().int(), name: z.string(), profile_path: z.string().nullish() }))
+      .nullish(),
+    seasons: z
+      .array(
+        z.object({
+          season_number: z.number().int(),
+          name: z.string().nullish(),
+          episode_count: z.number().int().nullish(),
+          air_date: z.string().nullish(),
+          poster_path: z.string().nullish(),
+        }),
+      )
+      .nullish(),
+  });
+
 /** Corpo de erro do TMDB: chega com 401 ou 404, sempre com este formato. */
 export const tmdbErrorSchema = z.object({
   status_code: z.number().int(),
@@ -163,3 +229,6 @@ export type TmdbSearchResponse = z.infer<typeof tmdbSearchResponseSchema>;
 export type TmdbMovie = z.infer<typeof tmdbMovieSchema>;
 export type TmdbCast = z.infer<typeof tmdbCastSchema>;
 export type TmdbCrew = z.infer<typeof tmdbCrewSchema>;
+export type TmdbTvSearchResult = z.infer<typeof tmdbTvSearchResultSchema>;
+export type TmdbTvSearchResponse = z.infer<typeof tmdbTvSearchResponseSchema>;
+export type TmdbTv = z.infer<typeof tmdbTvSchema>;

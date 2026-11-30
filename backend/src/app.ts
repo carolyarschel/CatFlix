@@ -11,6 +11,7 @@ import { commentsRoutes } from './modules/comments';
 import { ticketsRoutes } from './modules/tickets';
 import { importacaoRoutes } from './modules/importacao';
 import { watchesRoutes } from './modules/watches';
+import { seriesRoutes } from './modules/series';
 import { watchlistRoutes } from './modules/watchlist';
 import { feedRoutes } from './modules/feed';
 import { authRoutes, exigirPerfil, lerSessao, portao, usersRoutes } from './modules/users';
@@ -106,6 +107,7 @@ export function createApp(): Express {
   // acervo do casal (cineon-expansao §9)
   app.use('/api', libraryRoutes);
   app.use('/api', watchesRoutes);
+  app.use('/api', seriesRoutes);
   app.use('/api', watchlistRoutes);
   app.use('/api', commentsRoutes);
   app.use('/api', ticketsRoutes);

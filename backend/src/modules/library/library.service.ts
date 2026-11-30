@@ -25,12 +25,20 @@ import {
 } from '../watches/watches.service';
 import type { DadosDaVisualizacao, VisualizacaoDoTitulo } from '../watches/watches.types';
 import {
+  acompanhaASerie,
+  acompanhamentosDoTitulo,
+  registrarAcompanhamento,
+  removerAcompanhamentosDoTitulo,
+  restaurarAcompanhamentosDoTitulo,
+} from '../series/series.service';
+import type { AcompanhamentoDaSerie, DadosDoAcompanhamento } from '../series/series.types';
+import {
   quemQuerOTitulo,
   removerDaListaDoTitulo,
   restaurarListaDoTitulo,
   tirarDaListaDe,
 } from '../watchlist/watchlist.service';
-import type { DetalheDoAcervo, GrupoDeProvedores, SituacaoDaPessoa } from './library.types';
+import type { DetalheDoAcervo, GrupoDeProvedores, SituacaoDaPessoa, TipoDeTitulo } from './library.types';
 import { tmdbConfig } from '../../config/metadata';
 
 /**
@@ -43,6 +51,10 @@ import { tmdbConfig } from '../../config/metadata';
  * - registrar uma visualização tira o filme da lista de quem estava (§3.3);
  * - só dá nota quem participou de alguma visualização (§3.2);
  * - "remover do catálogo" mexe nas três tabelas de uma vez (§4.4).
+ *
+ * Séries (30/11/2026) seguem as mesmas regras, com o acompanhamento
+ * (`series`) no lugar da visualização: começar a série tira da lista, e
+ * acompanhar dá direito a nota.
  */
 
 const PESSOAS: Pessoa[] = ['CAT', 'BEAR'];
@@ -60,11 +72,13 @@ const ELENCO_NO_DETALHE = 10;
 export async function adicionarPorTmdbId(
   tmdbId: number,
   tmdb: TmdbClient = new TmdbClient(),
+  tipo: TipoDeTitulo = 'filme',
 ): Promise<{ titleId: string; criado: boolean }> {
-  const existente = await tituloDoTmdb(tmdbId);
+  const existente = await tituloDoTmdb(tmdbId, tipo);
   if (existente) return { titleId: existente, criado: false };
 
-  const metadata = await tmdb.obterMetadata(tmdbId);
+  const metadata =
+    tipo === 'serie' ? await tmdb.obterMetadataDaSerie(tmdbId) : await tmdb.obterMetadata(tmdbId);
 
   try {
     const titleId = await prisma.$transaction((tx) => upsertPorTmdbId(tx, metadata));
@@ -73,16 +87,19 @@ export async function adicionarPorTmdbId(
     // dois "+" no mesmo filme ao mesmo tempo: o índice único segura o
     // segundo, e o segundo devolve o que o primeiro criou
     if (erro instanceof Prisma.PrismaClientKnownRequestError && erro.code === 'P2002') {
-      const criadoPeloOutro = await tituloDoTmdb(tmdbId);
+      const criadoPeloOutro = await tituloDoTmdb(tmdbId, tipo);
       if (criadoPeloOutro) return { titleId: criadoPeloOutro, criado: false };
     }
     throw erro;
   }
 }
 
-async function tituloDoTmdb(tmdbId: number): Promise<string | null> {
+/** Os ids de filme e de série do TMDB colidem: cada tipo tem a sua fonte. */
+async function tituloDoTmdb(tmdbId: number, tipo: TipoDeTitulo): Promise<string | null> {
   const id = await prisma.titleExternalId.findUnique({
-    where: { source_externalId: { source: 'tmdb', externalId: String(tmdbId) } },
+    where: {
+      source_externalId: { source: tipo === 'serie' ? 'tmdb_tv' : 'tmdb', externalId: String(tmdbId) },
+    },
     select: { titleId: true },
   });
   return id?.titleId ?? null;
@@ -133,11 +150,16 @@ export async function adicionarSemTmdb(titulo: string, ano: number | null): Prom
 // ── detalhe (§7) ────────────────────────────────────────────
 
 export async function detalheDoAcervo(titleId: string, eu: Pessoa): Promise<DetalheDoAcervo> {
-  const [base, extra, visualizacoes, lista, notas, comentarios] = await Promise.all([
+  const [base, extra, visualizacoes, lista, notas, comentarios, acompanhamentos] = await Promise.all([
     detalheDoTitulo(titleId),
     prisma.title.findUnique({
       where: { id: titleId },
       select: {
+        mediaType: true,
+        seasons: {
+          orderBy: { number: 'asc' },
+          select: { number: true, name: true, episodeCount: true, airDate: true },
+        },
         overviewLanguage: true,
         releaseDate: true,
         releaseDateBr: true,
@@ -150,6 +172,7 @@ export async function detalheDoAcervo(titleId: string, eu: Pessoa): Promise<Deta
     quemQuerOTitulo(titleId),
     notasDoTitulo(titleId),
     comentariosDoTitulo(titleId),
+    acompanhamentosDoTitulo(titleId),
   ]);
   const provedores = await provedoresDoTitulo(titleId);
 
@@ -163,7 +186,9 @@ export async function detalheDoAcervo(titleId: string, eu: Pessoa): Promise<Deta
 
   const pessoas: SituacaoDaPessoa[] = PESSOAS.map((pessoa) => {
     const naLista = lista.find((l) => l.pessoa === pessoa);
-    const assistiu = visualizacoes.some((v) => v.participantes.includes(pessoa));
+    const assistiu =
+      visualizacoes.some((v) => v.participantes.includes(pessoa)) ||
+      acompanhamentos.some((a) => a.participantes.includes(pessoa));
     return {
       pessoa,
       assistiu,
@@ -191,6 +216,14 @@ export async function detalheDoAcervo(titleId: string, eu: Pessoa): Promise<Deta
     eu,
     pessoas,
     visualizacoes,
+    tipo: extra.mediaType === 'series' ? 'serie' : 'filme',
+    temporadas: extra.seasons.map((t) => ({
+      numero: t.number,
+      nome: t.name,
+      episodios: t.episodeCount,
+      estreia: t.airDate ? t.airDate.toISOString().slice(0, 10) : null,
+    })),
+    acompanhamentos,
   };
 }
 
@@ -282,6 +315,7 @@ export interface ResultadoDaRemocao {
   /** o carimbo: é ele que o "desfazer" devolve */
   removidoEm: Date;
   visualizacoes: number;
+  acompanhamentos: number;
   lista: number;
   notas: number;
   comentarios: number;
@@ -300,13 +334,16 @@ export async function removerDoCatalogo(titleId: string): Promise<ResultadoDaRem
   const resultado = await prisma.$transaction(async (tx) => ({
     removidoEm,
     visualizacoes: await removerVisualizacoesDoTitulo(titleId, removidoEm, tx),
+    acompanhamentos: await removerAcompanhamentosDoTitulo(titleId, removidoEm, tx),
     lista: await removerDaListaDoTitulo(titleId, removidoEm, tx),
     notas: await removerNotasDoTitulo(titleId, removidoEm, tx),
     comentarios: await removerComentariosDoTitulo(titleId, removidoEm, tx),
   }));
 
-  if (resultado.visualizacoes + resultado.lista + resultado.notas + resultado.comentarios === 0) {
-    throw new NotFoundError('Este filme não está no acervo de vocês.');
+  const removidos =
+    resultado.visualizacoes + resultado.acompanhamentos + resultado.lista + resultado.notas + resultado.comentarios;
+  if (removidos === 0) {
+    throw new NotFoundError('Este título não está no acervo de vocês.');
   }
   return resultado;
 }
@@ -321,6 +358,7 @@ export async function restaurarNoCatalogo(
 ): Promise<Omit<ResultadoDaRemocao, 'removidoEm'>> {
   return prisma.$transaction(async (tx) => ({
     visualizacoes: await restaurarVisualizacoesDoTitulo(titleId, removidoEm, tx),
+    acompanhamentos: await restaurarAcompanhamentosDoTitulo(titleId, removidoEm, tx),
     lista: await restaurarListaDoTitulo(titleId, removidoEm, tx),
     notas: await restaurarNotasDoTitulo(titleId, removidoEm, tx),
     comentarios: await restaurarComentariosDoTitulo(titleId, removidoEm, tx),
@@ -345,6 +383,11 @@ export async function registrarQueAssistimos(
   removidosDaLista: Array<{ id: string; pessoa: Pessoa }>;
 }> {
   return prisma.$transaction(async (tx) => {
+    // série não tem "assistimos em tal dia": tem acompanhamento
+    const titulo = await tx.title.findUnique({ where: { id: titleId }, select: { mediaType: true } });
+    if (titulo?.mediaType === 'series') {
+      throw new ValidationError('Isto é uma série: marque como começada ou finalizada.');
+    }
     const visualizacao = await registrarVisualizacao(titleId, dados, tx);
     const removidosDaLista = await tirarDaListaDe(
       titleId,
@@ -356,13 +399,40 @@ export async function registrarQueAssistimos(
   });
 }
 
-/** Só dá nota quem participou de alguma visualização (§3.2). */
-export async function darNota(titleId: string, pessoa: Pessoa, nota: number): Promise<NotaDaPessoa> {
-  const existe = await prisma.title.findUnique({ where: { id: titleId }, select: { id: true } });
-  if (!existe) throw new NotFoundError(`Título "${titleId}" não existe.`);
+/**
+ * O par de `registrarQueAssistimos` para série: começa o acompanhamento e
+ * tira a série da lista de quem está vendo, na mesma transação.
+ */
+export async function registrarQueComecamos(
+  titleId: string,
+  dados: DadosDoAcompanhamento,
+): Promise<{
+  acompanhamento: AcompanhamentoDaSerie;
+  removidosDaLista: Array<{ id: string; pessoa: Pessoa }>;
+}> {
+  return prisma.$transaction(async (tx) => {
+    const acompanhamento = await registrarAcompanhamento(titleId, dados, tx);
+    const removidosDaLista = await tirarDaListaDe(titleId, acompanhamento.participantes, new Date(), tx);
+    return { acompanhamento, removidosDaLista };
+  });
+}
 
-  if (!(await participouDe(titleId, pessoa))) {
-    throw new ConflictError('Só dá nota quem assistiu: registre a visualização primeiro.');
+/**
+ * Só dá nota quem assistiu (§3.2): filme, por alguma visualização; série, por
+ * algum acompanhamento — começada já vale, a nota pode mudar até o fim.
+ */
+export async function darNota(titleId: string, pessoa: Pessoa, nota: number): Promise<NotaDaPessoa> {
+  const titulo = await prisma.title.findUnique({ where: { id: titleId }, select: { mediaType: true } });
+  if (!titulo) throw new NotFoundError(`Título "${titleId}" não existe.`);
+
+  const serie = titulo.mediaType === 'series';
+  const assistiu = serie ? await acompanhaASerie(titleId, pessoa) : await participouDe(titleId, pessoa);
+  if (!assistiu) {
+    throw new ConflictError(
+      serie
+        ? 'Só dá nota quem está vendo: marque a série como começada primeiro.'
+        : 'Só dá nota quem assistiu: registre a visualização primeiro.',
+    );
   }
   return definirNota(titleId, pessoa, nota);
 }

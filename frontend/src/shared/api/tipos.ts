@@ -234,6 +234,8 @@ export interface DetalheDoTitulo {
   notas: { imdb: string | null; rt: string | null; atualizadasEm: string | null };
   generos: string[];
   diretores: PessoaDoTitulo[];
+  /** criação da série; vazio em filme */
+  criadores: PessoaDoTitulo[];
   elenco: PessoaDoTitulo[];
   estudios: string[];
   tags: TagDoTitulo[];
@@ -287,14 +289,18 @@ export interface ProgramacaoDoDia {
 export type Pessoa = 'CAT' | 'BEAR';
 
 /** Um resultado da busca do "+" (`GET /tmdb/search`). */
+/** Filme ou série: o mesmo título do catálogo (30/11/2026). */
+export type TipoDeTitulo = 'filme' | 'serie';
+
 export interface ResultadoDaBusca {
+  tipo: TipoDeTitulo;
   tmdbId: number;
   titulo: string;
   /** só quando difere do título em português */
   tituloOriginal: string | null;
   ano: number | null;
   posterUrl: string | null;
-  /** pode vir vazio: filme não lançado, ou o TMDB não respondeu a tempo */
+  /** pode vir vazio: filme não lançado, ou o TMDB não respondeu a tempo; sempre vazio em série */
   diretores: string[];
   /** o filme já está no catálogo (entrou pelo cinema ou pelo "+") */
   titleId: string | null;
@@ -335,6 +341,53 @@ export interface VisualizacaoDoTitulo {
   tipoSala: string | null;
   observacao: string | null;
   atualizadoEm: string;
+}
+
+// ── séries (30/11/2026) ──────────────────────────────────────
+
+export type StatusDaSerie = 'COMECADA' | 'FINALIZADA';
+
+/** O que se manda para começar (ou editar) o acompanhamento de uma série. */
+export interface DadosDoAcompanhamento {
+  participantes: Pessoa[];
+  status: StatusDaSerie;
+  /** quando acabaram a série; só com FINALIZADA, e opcional */
+  dataDeFim?: string | null;
+  observacao?: string | null;
+}
+
+export interface TemporadaAcabada {
+  numero: number;
+  /** `AAAA-MM-DD`, `AAAA-MM` ou `AAAA` */
+  data: string;
+  precisao: PrecisaoDaData;
+}
+
+/** Quem está vendo a série, se já acabou, e quando acabou cada temporada. */
+export interface AcompanhamentoDaSerie {
+  id: string;
+  titleId: string;
+  participantes: Pessoa[];
+  status: StatusDaSerie;
+  fim: { data: string; precisao: PrecisaoDaData } | null;
+  observacao: string | null;
+  temporadas: TemporadaAcabada[];
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface RespostaDoAcompanhamento {
+  acompanhamento: AcompanhamentoDaSerie;
+  removidosDaLista: Array<{ id: string; pessoa: Pessoa }>;
+}
+
+/** Uma temporada como o TMDB a conhece (sem os especiais). */
+export interface TemporadaDaSerie {
+  numero: number;
+  nome: string | null;
+  episodios: number | null;
+  /** `AAAA-MM-DD` do primeiro episódio */
+  estreia: string | null;
 }
 
 export interface RespostaDaVisualizacao {
@@ -382,12 +435,21 @@ export interface DetalheDoAcervo extends DetalheDoTitulo {
   eu: Pessoa;
   pessoas: SituacaoDaPessoa[];
   visualizacoes: VisualizacaoDoTitulo[];
+  tipo: TipoDeTitulo;
+  /** vazio em filme */
+  temporadas: TemporadaDaSerie[];
+  /** vazio em filme */
+  acompanhamentos: AcompanhamentoDaSerie[];
 }
 
 /** Um card da aba "Assistidos": o mesmo card das trilhas, com a última vez. */
 export interface CardDoAssistido extends CardDeTitulo {
-  ultimaVez: { data: string; precisao: PrecisaoDaData };
+  tipo: TipoDeTitulo;
+  /** em série, a última temporada acabada ou o fim; `null` se só foi começada */
+  ultimaVez: { data: string; precisao: PrecisaoDaData } | null;
   vezes: number;
+  /** só em série */
+  serie: { status: StatusDaSerie; temporadasAcabadas: number; temporadas: number | null } | null;
   /** nota e comentário de cada pessoa, CAT antes de BEAR; só quem tem algum dos dois */
   opinioes: OpiniaoDaPessoa[];
 }
@@ -410,6 +472,9 @@ export type GrupoDaLista = 'em_cartaz' | 'estreia_em_breve' | 'ja_disponivel' | 
 
 export interface ItemDaLista {
   titleId: string;
+  tipo: TipoDeTitulo;
+  /** série: quantas temporadas o TMDB conhece */
+  temporadas: number | null;
   titulo: string;
   posterUrl: string | null;
   ano: number | null;

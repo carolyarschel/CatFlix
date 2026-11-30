@@ -43,6 +43,13 @@ enum WatchLocation {
   CINEMA
 }
 
+/// Série no acervo: só "começada" ou "finalizada" (decisão de 30/11/2026).
+/// O progresso fino é por temporada (`SeriesSeasonWatch`), não por episódio.
+enum SeriesStatus {
+  COMECADA
+  FINALIZADA
+}
+
 enum TitleStatus {
   matched
   orphan
@@ -56,6 +63,11 @@ enum TitleStatus {
 enum ExternalSource {
   ingresso
   tmdb
+  /// id de SÉRIE no TMDB (`/tv/{id}`). Fonte separada de `tmdb` porque os ids
+  /// de filme e de série são espaços diferentes e colidem: o filme 1399 não é
+  /// a série 1399. De quebra, os jobs de filme (refresh, matching) que filtram
+  /// `source = 'tmdb'` nunca pedem `/movie/{id}` com um id de série.
+  tmdb_tv
   imdb
   /// id do item no catálogo do Crônicas de Gatur antigo (importação, §11)
   cronicas_gatur
@@ -75,6 +87,8 @@ enum MatchMethod {
 enum CreditRole {
   director
   cast
+  /// criação de série (`created_by` do TMDB) — o "diretor" de uma série
+  creator
 }
 
 enum AudioType {
@@ -343,12 +357,15 @@ model Title {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  watches   Watch[]
-  watchlist WatchlistEntry[]
-  ratings   Rating[]
-  comments  Comment[]
-  providers TitleProvider[]
-  tickets   Ticket[]
+  watches       Watch[]
+  /// séries: temporadas do TMDB e o acompanhamento do casal
+  seasons       TitleSeason[]
+  seriesWatches SeriesWatch[]
+  watchlist     WatchlistEntry[]
+  ratings       Rating[]
+  comments      Comment[]
+  providers     TitleProvider[]
+  tickets       Ticket[]
 
   externalIds    TitleExternalId[]
   credits        TitleCredit[]
@@ -865,6 +882,76 @@ model Watch {
   @@index([watchedOn])
   @@index([updatedAt]) // feed do CG (§10.2)
   @@map("watches")
+}
+
+/// Uma temporada de série, como o TMDB a conhece. Sem a temporada 0
+/// ("Especiais"): ela não conta em "N temporadas" e ninguém "acaba" especiais.
+/// Reescrita a cada refresh de metadata — série em exibição ganha temporada e
+/// episódio novos.
+model TitleSeason {
+  id      String @id @default(cuid())
+  titleId String @map("title_id")
+  title   Title  @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  number       Int       @map("season_number")
+  name         String?
+  episodeCount Int?      @map("episode_count")
+  airDate      DateTime? @map("air_date") @db.Date
+  posterUrl    String?   @map("poster_url")
+
+  @@unique([titleId, number])
+  @@map("title_seasons")
+}
+
+/// Acompanhamento de uma série (30/11/2026): quem está vendo e se já acabou.
+///
+/// É o par da `Watch` para séries, e de propósito NÃO é uma `Watch`
+/// generalizada (cineon-expansao §1: "o progresso de série vai ter um modelo
+/// próprio"). Uma série pode ter mais de um — a Carol sozinha, e depois os
+/// dois juntos, do começo.
+model SeriesWatch {
+  id      String @id @default(cuid())
+  titleId String @map("title_id")
+  title   Title  @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  /// quem está acompanhando; nunca vazio (CHECK)
+  participants Pessoa[]
+  status       SeriesStatus @default(COMECADA)
+
+  /// quando acabaram a série; só com FINALIZADA (CHECK), e opcional mesmo
+  /// assim — "terminamos faz tempo" é resposta legítima
+  finishedOn        DateTime?      @map("finished_on") @db.Date
+  finishedPrecision DatePrecision? @map("finished_precision")
+
+  note      String?
+  removedAt DateTime? @map("removed_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  seasons SeriesSeasonWatch[]
+
+  @@index([titleId])
+  @@index([updatedAt])
+  @@map("series_watches")
+}
+
+/// "Acabamos a 2ª temporada hoje": uma linha por acompanhamento e temporada.
+/// Desmarcar apaga a linha — é correção, não histórico.
+model SeriesSeasonWatch {
+  id            String      @id @default(cuid())
+  seriesWatchId String      @map("series_watch_id")
+  seriesWatch   SeriesWatch @relation(fields: [seriesWatchId], references: [id], onDelete: Cascade)
+
+  seasonNumber  Int           @map("season_number")
+  /// com precisão MES guarda o dia 1; com ANO, 1º de janeiro (como `Watch`)
+  finishedOn    DateTime      @map("finished_on") @db.Date
+  datePrecision DatePrecision @default(DIA) @map("date_precision")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([seriesWatchId, seasonNumber])
+  @@map("series_season_watches")
 }
 
 /// "Quero assistir": uma linha por pessoa e filme. "Os dois querem" não é

@@ -1,0 +1,285 @@
+@use '../../shared/styles/tokens' as t;
+
+// Temporadas e acompanhamento de série no detalhe (30/11/2026). Mesmas
+// medidas e cores do "Assistimos" do filme (DetalhePage.module.scss).
+
+.vazio {
+  color: t.$text-label;
+  font-size: t.$fs-sm;
+}
+
+.erro {
+  color: t.$accent-on-soft;
+  font-size: t.$fs-sm;
+}
+
+.resumo {
+  color: t.$text;
+  font-size: t.$fs-sm;
+  font-weight: t.$fw-semibold;
+}
+
+// ── temporadas (informação do TMDB) ─────────────────────────
+
+.temporadas {
+  display: flex;
+  flex-direction: column;
+}
+
+.temporada {
+  padding: t.$space-3 0;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: t.$space-5;
+
+  & + & {
+    border-top: 1px solid t.$border-subtle;
+  }
+}
+
+.numero {
+  min-width: 2.5em;
+  color: t.$text;
+  font-size: t.$fs-sm;
+  font-weight: t.$fw-bold;
+}
+
+.nome {
+  min-width: 0;
+  color: t.$text-support;
+  font-size: t.$fs-sm;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  color: t.$text-label;
+  font-size: t.$fs-xs;
+  white-space: nowrap;
+}
+
+// ── acompanhamento ──────────────────────────────────────────
+
+.faixa {
+  padding: t.$space-3 t.$space-3 t.$space-3 t.$space-6;
+  border-radius: t.$radius-md;
+  border: 1px solid t.$border-strong;
+  background: t.$surface-chip;
+  color: t.$text-support;
+  font-size: t.$fs-sm;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: t.$space-4;
+  min-height: t.$touch-target;
+}
+
+.desfazer {
+  min-height: 36px;
+  padding: 0 t.$space-6;
+  border-radius: t.$radius-md;
+  color: t.$accent-on-soft;
+  font-weight: t.$fw-semibold;
+}
+
+.acompanhamentos {
+  display: flex;
+  flex-direction: column;
+  gap: t.$space-6;
+}
+
+.acompanhamento {
+  padding: t.$space-5;
+  border-radius: t.$radius-lg;
+  border: 1px solid t.$border-strong;
+  background: t.$surface-chip;
+  display: flex;
+  flex-direction: column;
+  gap: t.$space-4;
+}
+
+.cabeca {
+  display: flex;
+  align-items: center;
+  gap: t.$space-5;
+}
+
+.quem {
+  display: flex;
+  gap: t.$space-1;
+}
+
+.status {
+  flex: 1;
+  display: flex;
+  gap: t.$space-2;
+}
+
+.pill {
+  min-height: 34px;
+  padding: 0 t.$space-5;
+  border-radius: t.$radius-pill;
+  border: 1px solid rgba(244, 241, 248, 0.18);
+  background: rgba(244, 241, 248, 0.1);
+  color: t.$text;
+  font-size: t.$fs-xs;
+  font-weight: t.$fw-medium;
+  white-space: nowrap;
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.pillAtiva {
+  border-color: t.$accent;
+  background: t.$accent-soft;
+  color: t.$accent-on-soft;
+}
+
+.remover {
+  width: 36px;
+  height: 36px;
+  border-radius: t.$radius-md;
+  color: t.$text-label;
+  font-size: t.$fs-lg;
+}
+
+.fim {
+  color: t.$text-support;
+  font-size: t.$fs-sm;
+}
+
+.observacao {
+  color: t.$text-label;
+  font-size: t.$fs-xs;
+  font-style: italic;
+}
+
+.progresso {
+  display: flex;
+  flex-direction: column;
+}
+
+.linha {
+  min-height: t.$touch-target;
+  padding: t.$space-2 0;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: t.$space-2 t.$space-5;
+
+  & + & {
+    border-top: 1px solid t.$border-subtle;
+  }
+}
+
+.acabada {
+  color: t.$text;
+  font-size: t.$fs-sm;
+  font-weight: t.$fw-semibold;
+  display: flex;
+  align-items: center;
+  gap: t.$space-2;
+  white-space: nowrap;
+}
+
+.desmarcar {
+  width: 32px;
+  height: 32px;
+  border-radius: t.$radius-md;
+  color: t.$text-label;
+  font-size: t.$fs-md;
+}
+
+.marcar {
+  min-height: 36px;
+  padding: 0 t.$space-5;
+  border-radius: t.$radius-md;
+  border: 1px solid t.$border-strong;
+  color: t.$accent-on-soft;
+  font-size: t.$fs-sm;
+  font-weight: t.$fw-semibold;
+  white-space: nowrap;
+}
+
+.marcacao {
+  grid-column: 1 / -1;
+  padding: t.$space-3 0 t.$space-2;
+  display: flex;
+  flex-direction: column;
+  gap: t.$space-4;
+}
+
+.acoes {
+  display: flex;
+  gap: t.$space-4;
+}
+
+.salvar {
+  flex: 1;
+  min-height: 44px;
+  border-radius: t.$radius-md;
+  background: t.$text;
+  color: t.$bg;
+  font-size: t.$fs-sm;
+  font-weight: t.$fw-semibold;
+}
+
+.cancelar {
+  min-height: 44px;
+  padding: 0 t.$space-6;
+  border-radius: t.$radius-md;
+  color: t.$text-support;
+  font-size: t.$fs-sm;
+}
+
+.livre {
+  display: flex;
+  gap: t.$space-4;
+}
+
+.campoNumero {
+  width: 72px;
+  min-height: 36px;
+  padding: 0 t.$space-4;
+  border-radius: t.$radius-md;
+  border: 1px solid t.$border-strong;
+  background: transparent;
+  color: t.$text;
+  font-size: t.$fs-sm;
+}
+
+.sugestao {
+  min-height: t.$touch-target;
+  padding: 0 t.$space-5;
+  border-radius: t.$radius-md;
+  border: 1px dashed t.$accent;
+  color: t.$accent-on-soft;
+  font-size: t.$fs-sm;
+  font-weight: t.$fw-medium;
+  text-align: left;
+}
+
+// ── botões do fim da seção ──────────────────────────────────
+
+.primario {
+  min-height: 52px;
+  border-radius: t.$radius-lg;
+  background: t.$text;
+  color: t.$bg;
+  font-size: t.$fs-md;
+  font-weight: t.$fw-semibold;
+}
+
+.secundario {
+  min-height: 48px;
+  border-radius: t.$radius-lg;
+  border: 1px solid rgba(244, 241, 248, 0.18);
+  background: rgba(244, 241, 248, 0.1);
+  color: t.$text;
+  font-size: t.$fs-sm;
+  font-weight: t.$fw-medium;
+}

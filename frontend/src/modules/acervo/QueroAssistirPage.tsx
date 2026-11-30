@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { BottomNav } from '../../shared/components/BottomNav';
 import { CabecalhoDaAba } from '../../shared/components/CabecalhoDaAba';
 import { PosterCard } from '../../shared/components/PosterCard';
+import { contarTitulos } from '../../shared/formatos';
 import { useApi } from '../../shared/hooks/useApi';
 import { PERFIL_DA_PESSOA, PESSOA_DO_PERFIL, outraPessoa, perfilDaPessoa } from '../../shared/pessoas';
 import type {
@@ -11,6 +12,7 @@ import type {
   MarcaDeUsuario,
   PerfilDoApp,
   Pessoa,
+  TipoDeTitulo,
 } from '../../shared/api/tipos';
 import styles from './QueroAssistirPage.module.scss';
 
@@ -24,6 +26,8 @@ import styles from './QueroAssistirPage.module.scss';
  * mais recente para o mais antigo — o que ainda vai estrear fica no topo — e
  * os sem data no fim. Cada item é o mesmo `PosterCard` das outras telas, com
  * a data de lançamento na pílula e os rostos de quem quer assistir no canto.
+ *
+ * Desde 30/11/2026 a lista tem séries também, com o filtro "Filmes | Séries".
  */
 
 type Escopo = '' | Pessoa | 'AMBOS';
@@ -40,7 +44,8 @@ export function QueroAssistirPage({
   const outro = perfis.dados ? perfilDaPessoa(perfis.dados.itens, outraPessoa(eu)) : undefined;
 
   const [escopo, setEscopo] = useState<Escopo>('');
-  const query = useMemo(() => (escopo ? { escopo } : {}), [escopo]);
+  const [tipo, setTipo] = useState<'' | TipoDeTitulo>('');
+  const query = useMemo(() => ({ ...(escopo ? { escopo } : {}), ...(tipo ? { tipo } : {}) }), [escopo, tipo]);
   const lista = useApi<ListaQueroAssistir>('/watchlist', { query });
 
   const cards = useMemo(() => {
@@ -63,9 +68,29 @@ export function QueroAssistirPage({
 
       <CabecalhoDaAba
         titulo="Quero assistir"
-        subtitulo={lista.dados ? (total === 1 ? '1 filme' : `${total} filmes`) : null}
+        subtitulo={lista.dados ? contarTitulos(total, tipo) : null}
         aoAdicionar={() => aoNavegar('/adicionar')}
       />
+
+      <div className={styles.pills} role="group" aria-label="Filmes ou séries">
+        {(
+          [
+            ['', 'Filmes e séries'],
+            ['filme', 'Filmes'],
+            ['serie', 'Séries'],
+          ] as const
+        ).map(([valor, rotulo]) => (
+          <button
+            key={valor || 'tudo'}
+            type="button"
+            className={tipo === valor ? `${styles.pill} ${styles.pillAtiva}` : styles.pill}
+            aria-pressed={tipo === valor}
+            onClick={() => setTipo(valor)}
+          >
+            {rotulo}
+          </button>
+        ))}
+      </div>
 
       <div className={styles.pills} role="group" aria-label="De quem é a lista">
         {opcoes.map((o) => (
@@ -102,13 +127,13 @@ export function QueroAssistirPage({
         {lista.dados && total === 0 ? (
           <div className={styles.aviso}>
             <p>
-              {escopo
+              {escopo || tipo
                 ? 'Nada nesta lista.'
-                : 'A lista está vazia. Marque "Quero assistir" num filme, ou adicione um pelo "+" — lançado ou não.'}
+                : 'A lista está vazia. Marque "Quero assistir" num filme ou série, ou adicione pelo "+" — lançado ou não.'}
             </p>
-            {!escopo ? (
+            {!escopo && !tipo ? (
               <button type="button" className={styles.tentar} onClick={() => aoNavegar('/adicionar')}>
-                Adicionar filme
+                Adicionar
               </button>
             ) : null}
           </div>
@@ -159,7 +184,18 @@ function paraCard(item: ItemDaLista, perfis: PerfilDoApp[]): CardDeTitulo {
         : item.grupo === 'sem_data'
           ? 'Sem data de lançamento'
           : null;
-  const linha = [situacao, item.estreia && item.estreiaMundial ? 'data mundial' : null].filter(Boolean).join(' · ');
+  // série: "Série · 5 temporadas"; a data é a do primeiro episódio, e
+  // "data mundial" seria ruído (série nunca tem a data do Brasil)
+  const linha =
+    item.tipo === 'serie'
+      ? [
+          'série',
+          item.temporadas ? `${item.temporadas} ${item.temporadas === 1 ? 'temporada' : 'temporadas'}` : null,
+          item.grupo === 'estreia_em_breve' ? 'ainda vai estrear' : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : [situacao, item.estreia && item.estreiaMundial ? 'data mundial' : null].filter(Boolean).join(' · ');
 
   return {
     id: item.titleId,

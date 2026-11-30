@@ -749,6 +749,9 @@ export async function detalheDoTitulo(id: string): Promise<DetalheDoTitulo> {
     diretores: titulo.credits
       .filter((c) => c.role === 'director')
       .map((c) => ({ nome: c.person.name, personagem: null, fotoUrl: c.person.profileUrl })),
+    criadores: titulo.credits
+      .filter((c) => c.role === 'creator')
+      .map((c) => ({ nome: c.person.name, personagem: null, fotoUrl: c.person.profileUrl })),
     elenco: titulo.credits
       .filter((c) => c.role === 'cast')
       .map((c) => ({ nome: c.person.name, personagem: c.character, fotoUrl: c.person.profileUrl })),

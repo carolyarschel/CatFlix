@@ -5,15 +5,19 @@ import { ContractError, ExternalApiError } from '../../shared/errors';
 import { HttpClient, type TransportEvent } from '../../shared/http';
 import { logger } from '../../shared/logger';
 import { registrarRawPayload } from '../../shared/raw-payload';
-import { normalizarMetadata } from './tmdb.parse';
+import { normalizarMetadata, normalizarMetadataDaSerie } from './tmdb.parse';
 import type { MetadataNormalizada } from './tmdb.types';
 import {
   tmdbCreditsSchema,
   tmdbErrorSchema,
   tmdbMovieSchema,
   tmdbSearchResponseSchema,
+  tmdbTvSchema,
+  tmdbTvSearchResponseSchema,
   type TmdbMovie,
   type TmdbSearchResponse,
+  type TmdbTv,
+  type TmdbTvSearchResponse,
 } from './tmdb.schemas';
 
 const log = logger.child({ module: 'tmdb' });
@@ -104,6 +108,35 @@ export class TmdbClient {
     if (metadata.overview || tmdbConfig.fallbackLanguage === tmdbConfig.language) return metadata;
 
     const reserva = await this.pedir(`/movie/${tmdbId}`, tmdbMovieSchema, {
+      language: tmdbConfig.fallbackLanguage,
+    });
+    const sinopse = reserva.dados.overview?.trim();
+    if (!sinopse) return metadata;
+
+    return { ...metadata, overview: sinopse, overviewLanguage: tmdbConfig.fallbackLanguage };
+  }
+
+  // ── séries (30/11/2026) ───────────────────────────────────
+
+  /** `search/tv` — a busca do "+" quando a pessoa escolhe "Séries". */
+  async buscarSeries(query: string): Promise<RespostaTmdb<TmdbTvSearchResponse>> {
+    return this.pedir('/search/tv', tmdbTvSearchResponseSchema, { query, include_adult: 'false' });
+  }
+
+  /** `/tv/{id}` com créditos, ids externos e provedores (`release_dates` é só de filme). */
+  async buscarSerie(tmdbId: number): Promise<RespostaTmdb<TmdbTv>> {
+    return this.pedir(`/tv/${tmdbId}`, tmdbTvSchema, {
+      append_to_response: 'credits,external_ids,watch/providers',
+    });
+  }
+
+  /** O par de `obterMetadata` para série, com a mesma sinopse de reserva. */
+  async obterMetadataDaSerie(tmdbId: number): Promise<MetadataNormalizada> {
+    const { dados } = await this.buscarSerie(tmdbId);
+    const metadata = normalizarMetadataDaSerie(dados);
+    if (metadata.overview || tmdbConfig.fallbackLanguage === tmdbConfig.language) return metadata;
+
+    const reserva = await this.pedir(`/tv/${tmdbId}`, tmdbTvSchema, {
       language: tmdbConfig.fallbackLanguage,
     });
     const sinopse = reserva.dados.overview?.trim();

@@ -5,10 +5,20 @@ export {
   dataDeLancamento,
   nomesParaMatching,
   normalizarCandidato,
+  normalizarCandidatoSerie,
   normalizarCreditos,
   normalizarMetadata,
+  normalizarMetadataDaSerie,
   normalizarProvedores,
   precisaAtualizarMetadata,
+  precisaAtualizarSerie,
 } from './tmdb.parse';
-export type { CandidatoTmdb, CreditoNormalizado, MetadataNormalizada, ProvedorNormalizado } from './tmdb.types';
+export type {
+  CandidatoSerie,
+  CandidatoTmdb,
+  CreditoNormalizado,
+  MetadataNormalizada,
+  ProvedorNormalizado,
+  TemporadaNormalizada,
+} from './tmdb.types';
 export type { TmdbMovie, TmdbSearchResponse, TmdbSearchResult } from './tmdb.schemas';

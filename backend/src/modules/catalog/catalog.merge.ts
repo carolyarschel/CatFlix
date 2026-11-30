@@ -244,8 +244,16 @@ export async function mergeTitles(
       await tx.ticket.updateMany({ where: { titleId: fromTitleId }, data: { titleId: toTitleId } })
     ).count;
 
-    // provedores são do filme do TMDB, e o destino tem os dele
+    // acompanhamento de série, como as visualizações: nunca colide (pode haver
+    // vários), então todos migram, com as temporadas penduradas neles
+    repontados.seriesWatches = (
+      await tx.seriesWatch.updateMany({ where: { titleId: fromTitleId }, data: { titleId: toTitleId } })
+    ).count;
+
+    // provedores são do filme do TMDB, e o destino tem os dele; temporadas
+    // também vêm do TMDB, e são do destino
     await tx.titleProvider.deleteMany({ where: { titleId: fromTitleId } });
+    await tx.titleSeason.deleteMany({ where: { titleId: fromTitleId } });
 
     // ── créditos, gêneros e estúdios ──────────────────────────
     // o destino costuma já ter tudo (veio do TMDB); o que colide é descartado

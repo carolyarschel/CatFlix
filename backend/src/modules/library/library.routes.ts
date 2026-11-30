@@ -8,6 +8,7 @@ import {
   getOndeAssistir,
   getTitulo,
   patchTitulo,
+  postAcompanhamento,
   postRestaurarTitulo,
   postTitulo,
   postTituloManual,
@@ -29,6 +30,7 @@ libraryRoutes.delete('/library/titles/:id', asyncHandler(deleteTitulo));
 libraryRoutes.post('/library/titles/:id/restaurar', asyncHandler(postRestaurarTitulo));
 
 libraryRoutes.post('/titles/:id/watches', asyncHandler(postVisualizacao));
+libraryRoutes.post('/titles/:id/series-watches', asyncHandler(postAcompanhamento));
 libraryRoutes.put('/titles/:id/rating', asyncHandler(putNota));
 libraryRoutes.get('/titles/:id/where-to-watch', asyncHandler(getOndeAssistir));
 libraryRoutes.delete('/titles/:id/rating', asyncHandler(deleteNota));

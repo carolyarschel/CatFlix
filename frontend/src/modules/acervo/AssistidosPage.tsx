@@ -4,9 +4,10 @@ import { BottomNav } from '../../shared/components/BottomNav';
 import { CabecalhoDaAba } from '../../shared/components/CabecalhoDaAba';
 import { IconeBusca } from '../../shared/components/Icones';
 import { PosterCard } from '../../shared/components/PosterCard';
+import { contarTitulos } from '../../shared/formatos';
 import { useApi } from '../../shared/hooks/useApi';
 import { PESSOA_DO_PERFIL, outraPessoa, perfilDaPessoa } from '../../shared/pessoas';
-import type { Assistidos, CardDoAssistido, PerfilDoApp } from '../../shared/api/tipos';
+import type { Assistidos, CardDoAssistido, PerfilDoApp, TipoDeTitulo } from '../../shared/api/tipos';
 import { ComentariosDoCard, NotasDoCard, temComentarios, temNotas } from './OpinioesDoCard';
 import styles from './AssistidosPage.module.scss';
 
@@ -21,9 +22,15 @@ import styles from './AssistidosPage.module.scss';
  * Filtros do §8: quem, casa/cinema, ano em que assistiram, gênero, diretor,
  * nota e busca por título. Os de uso diário ficam à vista; ano, gênero, nota e
  * diretor, num "Mais filtros" para não empurrar a grade para baixo.
+ *
+ * Desde 30/11/2026 as séries entram na mesma grade (começadas e
+ * finalizadas), com o filtro "Filmes | Séries" no topo. Casa/cinema é coisa
+ * de filme: com "Séries" escolhido, esses dois somem.
  */
 
 type Quem = '' | 'CAT' | 'BEAR' | 'AMBOS';
+type Tipo = '' | TipoDeTitulo;
+
 
 const ESPERA_DA_DIGITACAO_MS = 300;
 
@@ -40,6 +47,7 @@ export function AssistidosPage({
 
   const [termo, setTermo] = useState('');
   const [q, setQ] = useState('');
+  const [tipo, setTipo] = useState<Tipo>('');
   const [quem, setQuem] = useState<Quem>('');
   const [local, setLocal] = useState<'' | 'CASA' | 'CINEMA'>('');
   const [ano, setAno] = useState('');
@@ -69,6 +77,7 @@ export function AssistidosPage({
 
   const filtros = useMemo(
     () => ({
+      ...(tipo ? { tipo } : {}),
       ...(q ? { q } : {}),
       ...(quem ? { pessoa: quem } : {}),
       ...(local ? { local } : {}),
@@ -77,7 +86,7 @@ export function AssistidosPage({
       ...(notaMin ? { notaMin } : {}),
       ...(diretorFiltrado ? { diretor: diretorFiltrado } : {}),
     }),
-    [q, quem, local, ano, genero, notaMin, diretorFiltrado],
+    [tipo, q, quem, local, ano, genero, notaMin, diretorFiltrado],
   );
   const chave = JSON.stringify(filtros);
 
@@ -109,7 +118,14 @@ export function AssistidosPage({
   const filtrosAtivos = Object.keys(filtros).length;
   const extrasAtivos = [ano, genero, notaMin, diretor].filter(Boolean).length;
 
+  function escolherTipo(novo: Tipo) {
+    setTipo(novo);
+    // série não tem casa/cinema: o filtro ficaria escondido e zerando a grade
+    if (novo === 'serie') setLocal('');
+  }
+
   function limpar() {
+    setTipo('');
     setTermo('');
     setQuem('');
     setLocal('');
@@ -134,11 +150,31 @@ export function AssistidosPage({
 
       <CabecalhoDaAba
         titulo="Assistidos"
-        subtitulo={resposta ? (total === 1 ? '1 filme' : `${total} filmes`) : null}
+        subtitulo={resposta ? contarTitulos(total, tipo) : null}
         aoAdicionar={() => aoNavegar('/adicionar')}
       />
 
       <div className={styles.filtros}>
+        <div className={styles.pills} role="group" aria-label="Filmes ou séries">
+          {(
+            [
+              ['', 'Filmes e séries'],
+              ['filme', 'Filmes'],
+              ['serie', 'Séries'],
+            ] as const
+          ).map(([valor, rotulo]) => (
+            <button
+              key={valor || 'tudo'}
+              type="button"
+              className={tipo === valor ? `${styles.pill} ${styles.pillAtiva}` : styles.pill}
+              aria-pressed={tipo === valor}
+              onClick={() => escolherTipo(valor)}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </div>
+
         <label className={styles.busca}>
           <IconeBusca tamanho={18} />
           <input
@@ -163,12 +199,13 @@ export function AssistidosPage({
               {o.rotulo}
             </button>
           ))}
-          <span className={styles.divisor} aria-hidden="true" />
-          {(
-            [
-              ['CASA', '🏠 Casa'],
-              ['CINEMA', '🎬 Cinema'],
-            ] as const
+          {tipo !== 'serie' ? <span className={styles.divisor} aria-hidden="true" /> : null}
+          {(tipo === 'serie'
+            ? []
+            : ([
+                ['CASA', '🏠 Casa'],
+                ['CINEMA', '🎬 Cinema'],
+              ] as const)
           ).map(([valor, rotulo]) => (
             <button
               key={valor}
@@ -220,8 +257,8 @@ export function AssistidosPage({
               className={styles.campo}
               value={diretor}
               onChange={(e) => setDiretor(e.target.value)}
-              placeholder="Diretor"
-              aria-label="Diretor"
+              placeholder={tipo === 'serie' ? 'Criação' : tipo === 'filme' ? 'Diretor' : 'Diretor ou criação'}
+              aria-label="Diretor ou criação da série"
             />
           </div>
         ) : null}
@@ -240,16 +277,19 @@ export function AssistidosPage({
         {!carregando && !erro && itens.length === 0 ? (
           filtrosAtivos > 0 ? (
             <div className={styles.aviso}>
-              <p>Nenhum filme com esses filtros.</p>
+              <p>Nada com esses filtros.</p>
               <button type="button" className={styles.tentar} onClick={limpar}>
                 Limpar os filtros
               </button>
             </div>
           ) : (
             <div className={styles.aviso}>
-              <p>Nenhum filme registrado ainda. Tudo o que vocês assistirem, no cinema ou em casa, aparece aqui.</p>
+              <p>
+                Nada registrado ainda. Todo filme que vocês assistirem, no cinema ou em casa, e toda série que
+                começarem aparecem aqui.
+              </p>
               <button type="button" className={styles.tentar} onClick={() => aoNavegar('/adicionar')}>
-                Adicionar filme
+                Adicionar
               </button>
             </div>
           )

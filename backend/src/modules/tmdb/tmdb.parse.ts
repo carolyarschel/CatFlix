@@ -1,11 +1,13 @@
 import { tmdbConfig, urlDeImagemTmdb } from '../../config/metadata';
 import type {
+  CandidatoSerie,
   CandidatoTmdb,
   CreditoNormalizado,
   MetadataNormalizada,
   ProvedorNormalizado,
+  TemporadaNormalizada,
 } from './tmdb.types';
-import type { TmdbMovie, TmdbSearchResult } from './tmdb.schemas';
+import type { TmdbMovie, TmdbSearchResult, TmdbTv, TmdbTvSearchResult } from './tmdb.schemas';
 
 /** "2024-02-27" → Date. Vazio, "" ou lixo → null. */
 export function dataDeLancamento(valor: string | null | undefined): Date | null {
@@ -73,7 +75,7 @@ export function normalizarCandidato(bruto: TmdbSearchResult): CandidatoTmdb {
  * Diretor sai do crew com `job === 'Director'`; elenco principal são os
  * primeiros N do cast, na ordem que o TMDB já entrega (§5.2).
  */
-export function normalizarCreditos(filme: TmdbMovie): CreditoNormalizado[] {
+export function normalizarCreditos(filme: Pick<TmdbMovie, 'credits'>): CreditoNormalizado[] {
   const creditos: CreditoNormalizado[] = [];
   const jaVistos = new Set<string>();
 
@@ -155,7 +157,9 @@ const TIPOS_DE_PROVEDOR = ['flatrate', 'free', 'ads', 'rent', 'buy'] as const;
  * `null` quando o bloco nem veio — o pedido não tinha o append, e não dá para
  * dizer nada; `[]` quando veio e o país não tem serviço nenhum.
  */
-export function normalizarProvedores(filme: TmdbMovie): ProvedorNormalizado[] | null {
+export function normalizarProvedores(
+  filme: Pick<TmdbMovie, 'watch/providers'>,
+): ProvedorNormalizado[] | null {
   const bloco = filme['watch/providers'];
   if (!bloco) return null;
 
@@ -206,6 +210,116 @@ export function normalizarMetadata(filme: TmdbMovie): MetadataNormalizada {
       originCountry: c.origin_country ?? null,
     })),
     credits: normalizarCreditos(filme),
+  };
+}
+
+// ── séries (30/11/2026) ─────────────────────────────────────
+
+/** Status do TMDB de série que ainda muda: temporada nova, episódio novo. */
+const SERIE_EM_ANDAMENTO = new Set(['Returning Series', 'In Production', 'Planned', 'Pilot']);
+
+/**
+ * A metadata desta série já venceu? Série em exibição ganha temporada e
+ * episódio — e é isso que a tela de temporadas mostra —, então vence na
+ * cadência de lançamento; série encerrada ou cancelada, na do acervo.
+ *
+ * Não reaproveita `precisaAtualizarMetadata`: lá a data decide, e a data de
+ * série é a do primeiro episódio — *The Walking Dead* "estreou" em 2010.
+ */
+export function precisaAtualizarSerie(
+  serie: { productionStatus: string | null; metadataUpdatedAt: Date | null },
+  config: { lancamentoDias: number; acervoDias: number },
+  agora = new Date(),
+): boolean {
+  if (!serie.metadataUpdatedAt) return true;
+  const dias = (agora.getTime() - serie.metadataUpdatedAt.getTime()) / 86_400_000;
+  const emAndamento = !serie.productionStatus || SERIE_EM_ANDAMENTO.has(serie.productionStatus);
+  return dias >= (emAndamento ? config.lancamentoDias : config.acervoDias);
+}
+
+export function normalizarCandidatoSerie(bruto: TmdbTvSearchResult): CandidatoSerie {
+  return {
+    tmdbId: bruto.id,
+    title: bruto.name,
+    originalTitle: bruto.original_name ?? null,
+    year: anoDeLancamento(bruto.first_air_date),
+    posterUrl: urlDeImagemTmdb(bruto.poster_path, 'poster'),
+  };
+}
+
+/** As temporadas numeradas, em ordem; a 0 ("Especiais") fica de fora. */
+export function normalizarTemporadas(serie: Pick<TmdbTv, 'seasons'>): TemporadaNormalizada[] {
+  return (serie.seasons ?? [])
+    .filter((t) => t.season_number >= 1)
+    .sort((a, b) => a.season_number - b.season_number)
+    .map((t) => ({
+      numero: t.season_number,
+      nome: t.name?.trim() || null,
+      episodios: typeof t.episode_count === 'number' ? t.episode_count : null,
+      estreia: dataDeLancamento(t.air_date),
+      posterUrl: urlDeImagemTmdb(t.poster_path, 'poster'),
+    }));
+}
+
+/**
+ * Série no mesmo formato do filme, para o catálogo gravar pelo mesmo caminho.
+ *
+ * - **criação** (`created_by`) entra como crédito `creator`: é o que o
+ *   detalhe mostra no lugar do "Dir.";
+ * - **duração** é a de um episódio (a primeira de `episode_run_time`);
+ * - **estreia** é a do primeiro episódio, sem a data do Brasil (o TMDB não tem
+ *   o equivalente de `release_dates` para série), então sai como "mundial".
+ */
+export function normalizarMetadataDaSerie(serie: TmdbTv): MetadataNormalizada {
+  const criadores: CreditoNormalizado[] = [];
+  const vistos = new Set<number>();
+  for (const pessoa of serie.created_by ?? []) {
+    if (vistos.has(pessoa.id)) continue;
+    vistos.add(pessoa.id);
+    criadores.push({
+      tmdbId: pessoa.id,
+      name: pessoa.name,
+      profileUrl: urlDeImagemTmdb(pessoa.profile_path, 'perfil'),
+      role: 'creator',
+      character: null,
+      order: null,
+    });
+  }
+
+  // `credits` de série não tem diretor de verdade (cada episódio tem o seu):
+  // fica só o elenco
+  const elenco = normalizarCreditos(serie).filter((c) => c.role === 'cast');
+
+  return {
+    mediaType: 'series',
+    temporadas: normalizarTemporadas(serie),
+    tmdbId: serie.id,
+    imdbId: serie.external_ids?.imdb_id || null,
+    tvdbId: serie.external_ids?.tvdb_id ?? null,
+
+    title: serie.name,
+    originalTitle: serie.original_name ?? null,
+    overview: serie.overview || null,
+    overviewLanguage: serie.overview ? tmdbConfig.language : null,
+    productionStatus: serie.status || null,
+    runtimeMinutes: minutos(serie.episode_run_time?.find((m) => m > 0)),
+    releaseDate: dataDeLancamento(serie.first_air_date),
+    year: anoDeLancamento(serie.first_air_date),
+    releaseDateBr: null,
+    yearBr: null,
+
+    posterUrl: urlDeImagemTmdb(serie.poster_path, 'poster'),
+    backdropUrl: urlDeImagemTmdb(serie.backdrop_path, 'backdrop'),
+
+    genres: (serie.genres ?? []).map((g) => ({ tmdbId: g.id, name: g.name })),
+    provedores: normalizarProvedores(serie),
+    companies: (serie.production_companies ?? []).map((c) => ({
+      tmdbId: c.id,
+      name: c.name,
+      logoUrl: urlDeImagemTmdb(c.logo_path, 'logo'),
+      originCountry: c.origin_country ?? null,
+    })),
+    credits: [...criadores, ...elenco],
   };
 }
 

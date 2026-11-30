@@ -5,8 +5,9 @@ import { lerCorpo, textoDaQuery } from '../../shared/validacao';
 import { pessoaDaRequisicao } from '../users/users.pessoa';
 import { removerNota } from '../ratings';
 import { esquemaDaVisualizacao } from '../watches/watches.controller';
+import { esquemaDoAcompanhamento } from '../series/series.controller';
 import { listarAssistidos } from './library.assistidos';
-import { buscarParaAdicionar } from './library.busca';
+import { buscarParaAdicionar, buscarSeriesParaAdicionar } from './library.busca';
 import {
   adicionarPorTmdbId,
   adicionarSemTmdb,
@@ -15,22 +16,30 @@ import {
   detalheDoAcervo,
   ondeAssistir,
   registrarQueAssistimos,
+  registrarQueComecamos,
   removerDoCatalogo,
   restaurarNoCatalogo,
 } from './library.service';
 
 const idDaRota = (req: Request): string => String(req.params.id);
 
-/** `GET /tmdb/search?q=` — a busca do "+". A chave do TMDB nunca vai ao navegador. */
+const tipoDeTitulo = z.enum(['filme', 'serie']);
+
+/**
+ * `GET /tmdb/search?q=&tipo=filme|serie` — a busca do "+". A chave do TMDB
+ * nunca vai ao navegador. Sem `tipo`, filme (o comportamento de sempre).
+ */
 export async function getBusca(req: Request, res: Response): Promise<void> {
   const q = textoDaQuery(req.query.q)?.trim();
   if (!q || q.length < 2) {
     throw new ValidationError('Digite pelo menos 2 letras para buscar.');
   }
-  res.json({ itens: await buscarParaAdicionar(q) });
+  const { tipo } = lerCorpo(z.object({ tipo: tipoDeTitulo.optional() }), { tipo: textoDaQuery(req.query.tipo) });
+  res.json({ itens: tipo === 'serie' ? await buscarSeriesParaAdicionar(q) : await buscarParaAdicionar(q) });
 }
 
 const filtrosDosAssistidos = z.object({
+  tipo: tipoDeTitulo.optional(),
   pessoa: z.enum(['CAT', 'BEAR', 'AMBOS']).optional(),
   local: z.enum(['CASA', 'CINEMA']).optional(),
   ano: z.coerce.number().int().min(1888).max(2100).optional(),
@@ -43,15 +52,18 @@ const filtrosDosAssistidos = z.object({
 
 /** `GET /assistidos` — a aba "Assistidos" (§8): um card por filme. */
 export async function getAssistidos(req: Request, res: Response): Promise<void> {
-  const chaves = ['pessoa', 'local', 'ano', 'q', 'genero', 'diretor', 'notaMin', 'pagina'] as const;
+  const chaves = ['tipo', 'pessoa', 'local', 'ano', 'q', 'genero', 'diretor', 'notaMin', 'pagina'] as const;
   const bruto = Object.fromEntries(chaves.map((c) => [c, textoDaQuery(req.query[c])]));
   res.json(await listarAssistidos(lerCorpo(filtrosDosAssistidos, bruto)));
 }
 
-/** `POST /library/titles { tmdbId }` — cria ou reaproveita, nunca duplica. */
+/** `POST /library/titles { tmdbId, tipo? }` — cria ou reaproveita, nunca duplica. */
 export async function postTitulo(req: Request, res: Response): Promise<void> {
-  const { tmdbId } = lerCorpo(z.object({ tmdbId: z.number().int().positive() }), req.body);
-  const resultado = await adicionarPorTmdbId(tmdbId);
+  const { tmdbId, tipo } = lerCorpo(
+    z.object({ tmdbId: z.number().int().positive(), tipo: tipoDeTitulo.optional() }),
+    req.body,
+  );
+  const resultado = await adicionarPorTmdbId(tmdbId, undefined, tipo ?? 'filme');
   res.status(resultado.criado ? 201 : 200).json(resultado);
 }
 
@@ -100,6 +112,15 @@ export async function postRestaurarTitulo(req: Request, res: Response): Promise<
 export async function postVisualizacao(req: Request, res: Response): Promise<void> {
   const dados = lerCorpo(esquemaDaVisualizacao, req.body);
   res.status(201).json(await registrarQueAssistimos(idDaRota(req), dados));
+}
+
+/**
+ * `POST /titles/:id/series-watches` — "começamos a série" (ou "já acabamos");
+ * tira da lista de quem está vendo.
+ */
+export async function postAcompanhamento(req: Request, res: Response): Promise<void> {
+  const dados = lerCorpo(esquemaDoAcompanhamento, req.body);
+  res.status(201).json(await registrarQueComecamos(idDaRota(req), dados));
 }
 
 /** `GET /titles/:id/where-to-watch` — link e provedores (§6 e §9). */

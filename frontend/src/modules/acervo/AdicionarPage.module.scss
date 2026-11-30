@@ -308,3 +308,28 @@
   color: t.$accent-on-soft;
   font-weight: t.$fw-semibold;
 }
+
+// ── filme ou série (30/11/2026) ─────────────────────────────
+
+.tipos {
+  display: flex;
+  gap: t.$space-3;
+}
+
+.tipo {
+  min-height: 38px;
+  padding: 0 t.$space-6;
+  border-radius: t.$radius-pill;
+  border: 1px solid rgba(244, 241, 248, 0.18);
+  background: rgba(244, 241, 248, 0.1);
+  color: t.$text;
+  font-size: t.$fs-sm;
+  font-weight: t.$fw-medium;
+  white-space: nowrap;
+}
+
+.tipoAtivo {
+  border-color: t.$accent;
+  background: t.$accent-soft;
+  color: t.$accent-on-soft;
+}

@@ -1,6 +1,6 @@
 import { prisma } from '../../shared/prisma';
 import { logger } from '../../shared/logger';
-import { TmdbClient, normalizarCandidato } from '../tmdb';
+import { TmdbClient, normalizarCandidato, normalizarCandidatoSerie } from '../tmdb';
 import type { ResultadoDaBusca } from './library.types';
 
 const log = logger.child({ module: 'library' });
@@ -101,6 +101,7 @@ export async function buscarParaAdicionar(
   );
 
   return candidatos.map((c) => ({
+    tipo: 'filme' as const,
     tmdbId: c.tmdbId,
     titulo: c.title,
     tituloOriginal: c.originalTitle && c.originalTitle !== c.title ? c.originalTitle : null,
@@ -108,6 +109,38 @@ export async function buscarParaAdicionar(
     posterUrl: c.posterUrl,
     diretores: diretores.get(c.tmdbId) ?? [],
     titleId: porTmdb.get(c.tmdbId)?.id ?? null,
+  }));
+}
+
+/**
+ * A busca do "+" com "Séries" escolhido (30/11/2026). Sem diretor — série
+ * não tem um, e a criação só vem no detalhe, um pedido a mais por resultado
+ * que não ajuda a escolher entre "The Office" (2001) e "The Office" (2005):
+ * o ano e o pôster já bastam.
+ */
+export async function buscarSeriesParaAdicionar(
+  q: string,
+  tmdb: TmdbClient = new TmdbClient(),
+): Promise<ResultadoDaBusca[]> {
+  const { dados } = await tmdb.buscarSeries(q);
+  const candidatos = dados.results.slice(0, RESULTADOS).map(normalizarCandidatoSerie);
+  if (candidatos.length === 0) return [];
+
+  const noCatalogo = await prisma.titleExternalId.findMany({
+    where: { source: 'tmdb_tv', externalId: { in: candidatos.map((c) => String(c.tmdbId)) } },
+    select: { externalId: true, titleId: true },
+  });
+  const porTmdb = new Map(noCatalogo.map((n) => [Number(n.externalId), n.titleId]));
+
+  return candidatos.map((c) => ({
+    tipo: 'serie' as const,
+    tmdbId: c.tmdbId,
+    titulo: c.title,
+    tituloOriginal: c.originalTitle && c.originalTitle !== c.title ? c.originalTitle : null,
+    ano: c.year,
+    posterUrl: c.posterUrl,
+    diretores: [],
+    titleId: porTmdb.get(c.tmdbId) ?? null,
   }));
 }
 
