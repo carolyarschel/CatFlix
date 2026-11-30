@@ -186,12 +186,6 @@ Uma série é só **começada** ou **finalizada**; o que dá para dizer além di
 SQL acrescentado à mão:
 
 ```sql
--- o par de title_external_ids_one_tmdb_per_title. Compara como texto: o
--- Postgres não deixa usar um valor de enum na mesma transação que o criou
-CREATE UNIQUE INDEX IF NOT EXISTS title_external_ids_one_tmdb_tv_per_title
-  ON title_external_ids (title_id)
-  WHERE source::text = 'tmdb_tv';
-
 ALTER TABLE "series_watches" ADD CONSTRAINT "series_watches_participants_not_empty"
   CHECK ("participants" IS NOT NULL AND cardinality("participants") >= 1);
 ALTER TABLE "series_watches" ADD CONSTRAINT "series_watches_finished_only_when_finalizada"
@@ -203,6 +197,24 @@ ALTER TABLE "title_seasons" ADD CONSTRAINT "title_seasons_number_positive"
 ALTER TABLE "series_season_watches" ADD CONSTRAINT "series_season_watches_number_positive"
   CHECK ("season_number" >= 1);
 ```
+
+E, numa migration à parte (`20261130120100_series_indice_tmdb_tv`), o par de
+`title_external_ids_one_tmdb_per_title`:
+
+```sql
+CREATE UNIQUE INDEX IF NOT EXISTS title_external_ids_one_tmdb_tv_per_title
+  ON title_external_ids (title_id)
+  WHERE source = 'tmdb_tv';
+```
+
+**Por que à parte:** `tmdb_tv` nasce na migration anterior, e o Postgres não
+deixa usar um valor de enum na mesma transação que o criou. A primeira versão
+contornava com `source::text = 'tmdb_tv'`, que o Postgres recusa em índice
+parcial (o cast de enum não é IMMUTABLE) — e derrubou o deploy #21 em
+30/11/2026. A migration falhou inteira (nada ficou no banco, conferido
+reproduzindo num Postgres 18 local), mas ficou registrada como falha em
+`_prisma_migrations`, o que trava os deploys seguintes (P3009) até rodar
+`prisma migrate resolve --rolled-back 20261130120000_series`.
 
 O feed do CG continua só com filmes: o CG ainda não definiu as categorias de
 série (`feed.service.ts`).

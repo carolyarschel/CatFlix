@@ -76,12 +76,9 @@ ALTER TABLE "series_season_watches" ADD CONSTRAINT "series_season_watches_series
 -- Regras que o Prisma não declara (ver MIGRATIONS.md, "Séries")
 -- ─────────────────────────────────────────────────────────────
 
--- Um Title não acumula dois ids de série do TMDB (o par do
--- title_external_ids_one_tmdb_per_title). Compara como texto: o Postgres não
--- deixa usar um valor de enum na mesma transação que o criou.
-CREATE UNIQUE INDEX IF NOT EXISTS title_external_ids_one_tmdb_tv_per_title
-  ON title_external_ids (title_id)
-  WHERE source::text = 'tmdb_tv';
+-- O índice "um tmdb_tv por Title" está na migration seguinte
+-- (20261130120100_series_indice_tmdb_tv): ele usa o valor novo do enum, e o
+-- Postgres não deixa usar um valor de enum na mesma transação que o criou.
 
 -- quem acompanha nunca é vazio (mesmo motivo do NOT NULL explícito de watches)
 ALTER TABLE "series_watches" ADD CONSTRAINT "series_watches_participants_not_empty"
